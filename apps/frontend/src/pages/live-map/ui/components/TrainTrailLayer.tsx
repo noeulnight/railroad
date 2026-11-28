@@ -20,7 +20,7 @@ export function TrainTrailLayer(props: {
 
   useEffect(() => {
     const syncStyle = () => {
-      if (!props.map.isStyleLoaded()) return;
+      if (!props.map.getStyle()?.layers?.length) return;
       if (!props.map.getSource(SOURCE_ID)) {
         props.map.addSource(SOURCE_ID, {
           type: "geojson",
@@ -62,7 +62,7 @@ export function TrainTrailLayer(props: {
       }
     };
 
-    if (props.map.isStyleLoaded()) {
+    if (props.map.getStyle()?.layers?.length) {
       syncStyle();
     }
     props.map.on("load", syncStyle);

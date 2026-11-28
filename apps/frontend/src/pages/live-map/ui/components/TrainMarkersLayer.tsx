@@ -71,7 +71,7 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
 
   useEffect(() => {
     const addLayers = () => {
-      if (!map.isStyleLoaded() || map.getSource(SOURCE_ID)) return;
+      if (!map.getStyle()?.layers?.length || map.getSource(SOURCE_ID)) return;
 
       labelImageIdsRef.current.clear();
       map.addSource(SOURCE_ID, {
@@ -171,7 +171,7 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
       setStyleVersion((version) => version + 1);
     };
 
-    if (map.isStyleLoaded()) addLayers();
+    if (map.getStyle()?.layers?.length) addLayers();
     map.on("load", addLayers);
     map.on("styledata", addLayers);
 

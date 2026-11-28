@@ -97,7 +97,7 @@ export const StationMarkersLayer = memo(function StationMarkersLayer(props: {
 
   useEffect(() => {
     const addLayers = () => {
-      if (!map.isStyleLoaded() || map.getSource(SOURCE_ID)) return;
+      if (!map.getStyle()?.layers?.length || map.getSource(SOURCE_ID)) return;
 
       const beforeId = BEFORE_TRAIN_LAYER_IDS.find((id) =>
         Boolean(map.getLayer(id)),
@@ -194,7 +194,7 @@ export const StationMarkersLayer = memo(function StationMarkersLayer(props: {
       setStyleVersion((version) => version + 1);
     };
 
-    if (map.isStyleLoaded()) addLayers();
+    if (map.getStyle()?.layers?.length) addLayers();
     map.on("load", addLayers);
     map.on("styledata", addLayers);
 
