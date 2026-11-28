@@ -1,31 +1,38 @@
 import { HttpService } from '@nestjs/axios';
-import { KorailBaseInterface } from './interfaces/base.interface';
-import { KorailStation, Station } from './interfaces/station.interface';
-import { Direction, KorailTrain } from './interfaces/train.interface';
-import { parseKorailDateTime } from './utils/parse-korail-date-time.util';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { type AxiosRequestConfig, isAxiosError } from 'axios';
 import type { Cache } from 'cache-manager';
 import { firstValueFrom } from 'rxjs';
 import type { Train } from 'src/train/interfaces/train.interface';
 import {
+  KORAIL_SCHEDULE_URL,
   KORAIL_STATIONS_CACHE_KEY,
   KORAIL_STATIONS_TTL_MS,
   KORAIL_TRAIN_BBOX,
 } from './constants/korail.constants';
+import { KorailUpstreamException } from './exceptions/korail-upstream.exception';
+import { KorailBaseInterface } from './interfaces/base.interface';
 import {
   KorailTimeInfo,
   Schedule,
   TimeInfo,
 } from './interfaces/schedule.interface';
+import { KorailStation, Station } from './interfaces/station.interface';
+import { Direction, KorailTrain } from './interfaces/train.interface';
+import { KorailProxyService } from './korail-proxy.service';
+import { parseKorailDateTime } from './utils/parse-korail-date-time.util';
 
 @Injectable()
 export class KorailService {
+  private readonly logger = new Logger(KorailService.name);
   private stationsByName?: Map<string, Station>;
+  private stationsFetchPromise?: Promise<Station[]>;
 
   constructor(
     private readonly httpService: HttpService,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
+    private readonly korailProxyService: KorailProxyService,
   ) {}
 
   public async getStations(): Promise<Station[]> {
@@ -34,23 +41,38 @@ export class KorailService {
     );
     if (cached) return this.cacheStations(cached);
 
-    return this.fetchStations();
+    if (!this.stationsFetchPromise) {
+      this.stationsFetchPromise = this.fetchStations().finally(() => {
+        this.stationsFetchPromise = undefined;
+      });
+    }
+
+    return this.stationsFetchPromise;
   }
 
   public async getTrains(): Promise<Train[]> {
-    const [stations, trains] = await Promise.all([
+    const [stations, response] = await Promise.all([
       this.getStations(),
-      firstValueFrom(
-        this.httpService.get<KorailBaseInterface<KorailTrain>>('/train', {
-          params: { bbox: KORAIL_TRAIN_BBOX },
-        }),
+      this.requestUpstream('GET /train', (proxyConfig) =>
+        firstValueFrom(
+          this.httpService.get<KorailBaseInterface<KorailTrain>>('/train', {
+            ...proxyConfig,
+            params: { bbox: KORAIL_TRAIN_BBOX },
+          }),
+        ),
       ),
     ]);
+
+    if (!Array.isArray(response.data?.features)) {
+      this.logger.error('Unexpected Korail train response payload');
+      throw new KorailUpstreamException();
+    }
+
     const stationsByName = this.getStationsByName(stations);
 
-    return trains.data.features.map((features) => {
-      const { properties, geometry } = features;
-      const nextStation = properties.next_stn.split('>').pop()?.trim();
+    return response.data.features.map((feature) => {
+      const { properties, geometry } = feature;
+      const nextStation = properties.next_stn?.split('>').pop()?.trim();
 
       return {
         id: properties.trn_no,
@@ -79,28 +101,62 @@ export class KorailService {
 
   public async getSchedule(id: string, date: string): Promise<Schedule[]> {
     const [stations, response] = await Promise.all([
-      this.getStations(),
-      firstValueFrom(
-        this.httpService.post<KorailTimeInfo>(
-          `https://www.korail.com/classes/com.korail.mobile.trainsInfo.TrainSchedule`,
-          { txtRunDt: date, txtTrnNo: id, Device: 'BH', Version: '999999999' },
-          { headers: { 'Content-Type': 'multipart/form-data' } },
+      this.getStations().catch((error: unknown) => {
+        this.logger.warn(
+          `Proceeding with schedule lookup without station metadata: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+        return [] as Station[];
+      }),
+      this.requestUpstream('POST TrainSchedule', (proxyConfig) =>
+        firstValueFrom(
+          this.httpService.post<KorailTimeInfo>(
+            KORAIL_SCHEDULE_URL,
+            {
+              txtRunDt: date,
+              txtTrnNo: id,
+              Device: 'BH',
+              Version: '999999999',
+            },
+            {
+              ...proxyConfig,
+              headers: { 'Content-Type': 'multipart/form-data' },
+            },
+          ),
         ),
       ),
     ]);
     const stationsByName = this.getStationsByName(stations);
+    const timeInfos = response.data?.time_infos?.time_info;
 
-    return (response.data.time_infos?.time_info ?? []).map((timeInfo) =>
+    if (!Array.isArray(timeInfos)) {
+      return [];
+    }
+
+    return timeInfos.map((timeInfo) =>
       this.mapSchedule(timeInfo, stationsByName),
     );
   }
 
   private async fetchStations(): Promise<Station[]> {
-    const stations = await firstValueFrom(
-      this.httpService.get<KorailBaseInterface<KorailStation>>('/data/station'),
+    const response = await this.requestUpstream(
+      'GET /data/station',
+      (proxyConfig) =>
+        firstValueFrom(
+          this.httpService.get<KorailBaseInterface<KorailStation>>(
+            '/data/station',
+            proxyConfig,
+          ),
+        ),
     );
 
-    const parsedStations: Station[] = stations.data.features
+    if (!Array.isArray(response.data?.features)) {
+      this.logger.error('Unexpected Korail station response payload');
+      throw new KorailUpstreamException();
+    }
+
+    const parsedStations: Station[] = response.data.features
       .filter((data) => data.properties.grade !== null)
       .map((feature) => {
         const geometry = feature.geometry;
@@ -128,6 +184,56 @@ export class KorailService {
     return this.cacheStations(parsedStations);
   }
 
+  private async requestUpstream<T>(
+    label: string,
+    operation: (proxyConfig?: AxiosRequestConfig) => Promise<T>,
+  ): Promise<T> {
+    const maxAttempts = await this.korailProxyService.getMaxAttempts();
+    const triedProxyIds = new Set<string>();
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const lease = await this.korailProxyService.acquireLease(triedProxyIds);
+      if (lease) {
+        triedProxyIds.add(lease.id);
+      }
+
+      try {
+        const result = await operation(lease?.axiosConfig);
+        if (lease) {
+          this.korailProxyService.reportSuccess(lease.id);
+        }
+        return result;
+      } catch (error: unknown) {
+        if (lease) {
+          this.korailProxyService.reportFailure(lease.id);
+        }
+
+        const proxyContext = lease ? ` via proxy ${lease.label}` : '';
+        const retryContext =
+          attempt < maxAttempts
+            ? ` (attempt ${attempt}/${maxAttempts}, rotating proxy)`
+            : '';
+
+        if (isAxiosError(error)) {
+          const status = error.response?.status;
+          const detail = status
+            ? `status ${status}`
+            : (error.code ?? error.message);
+          this.logger.error(
+            `Korail upstream ${label} failed${proxyContext} (${detail})${retryContext}`,
+          );
+        } else {
+          this.logger.error(
+            `Korail upstream ${label} failed${proxyContext}${retryContext}`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
+      }
+    }
+
+    throw new KorailUpstreamException();
+  }
+
   private cacheStations(stations: Station[]): Station[] {
     this.stationsByName = this.buildStationsByName(stations);
 
@@ -135,6 +241,10 @@ export class KorailService {
   }
 
   private getStationsByName(stations: Station[]): Map<string, Station> {
+    if (stations.length === 0) {
+      return new Map();
+    }
+
     if (!this.stationsByName || this.stationsByName.size !== stations.length) {
       this.stationsByName = this.buildStationsByName(stations);
     }

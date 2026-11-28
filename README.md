@@ -81,12 +81,23 @@ VITE_API_BASE_URL=http://localhost:3000
 
 ```bash
 PORT=3000
+# 선택: Webshare Proxy API v2 기반 프록시 목록 자동 조회 및 라운드로빈 로테이션
+WEBSHARE_API_KEY=your-webshare-api-token
+WEBSHARE_PROXY_MODE=direct           # direct | backbone (기본값 direct)
+WEBSHARE_PROXY_PAGE_SIZE=100         # 페이지당 조회 개수 (1~100, 기본값 100)
+WEBSHARE_PROXY_REFRESH_MS=1800000    # 프록시 목록 갱신 주기 ms (기본값 30분)
+# WEBSHARE_PROXY_COUNTRY_CODE_IN=KR,JP # 선택: 국가 코드 필터
+
+# 선택: 단일 고정 아웃바운드 프록시 (WEBSHARE_API_KEY 미설정 또는 초기 조회 실패 시 fallback)
+KORAIL_PROXY_URL=http://user:pass@proxy.example.com:8080
+# 선택: 코레일 API 요청 타임아웃(ms, 기본값 10000)
+KORAIL_HTTP_TIMEOUT_MS=10000
 ```
 
 ## 아키텍처
 
-1. 백엔드가 실시간 코레일 열차 데이터를 수집하고 정규화합니다.
-2. 최신 열차 snapshot과 위치 변경 이벤트를 프로세스 메모리에서 관리합니다.
+1. 활성 SSE 구독자(접속 사용자)가 있을 때만 백엔드가 실시간 코레일 열차 데이터를 polling하고 정규화합니다.
+2. 최신 열차 snapshot과 위치 변경 이벤트를 프로세스 메모리에서 관리하며, 모든 구독자가 종료되면 유예 시간 후 polling을 자동 중지합니다.
 3. 프론트엔드는 REST API와 SSE를 사용해 실시간 지도를 렌더링합니다.
 
 프로세스가 재시작되면 메모리 snapshot은 초기화되며 첫 polling이 완료되면 자동으로 복구됩니다. 과거 열차 이벤트는 영구 저장하지 않습니다.

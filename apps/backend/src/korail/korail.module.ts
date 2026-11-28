@@ -1,19 +1,35 @@
-import { Module } from '@nestjs/common';
-import { KorailService } from './korail.service';
 import { HttpModule } from '@nestjs/axios';
+import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  KORAIL_GIS_BASE_URL,
+  KORAIL_GIS_REFERER,
+  KORAIL_USER_AGENT,
+} from './constants/korail.constants';
+import { KorailProxyService } from './korail-proxy.service';
+import { KorailService } from './korail.service';
 
 @Module({
   imports: [
-    HttpModule.register({
-      baseURL: 'https://gis.korail.com/api',
-      headers: {
-        Referer: 'https://gis.korail.com/korailTalk/entrance',
-        'User-Agent':
-          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    HttpModule.registerAsync({
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => {
+        const timeout = configService.getOrThrow<number>(
+          'korail.httpTimeoutMs',
+        );
+
+        return {
+          baseURL: KORAIL_GIS_BASE_URL,
+          timeout,
+          headers: {
+            Referer: KORAIL_GIS_REFERER,
+            'User-Agent': KORAIL_USER_AGENT,
+          },
+        };
       },
     }),
   ],
-  providers: [KorailService],
+  providers: [KorailProxyService, KorailService],
   exports: [KorailService],
 })
 export class KorailModule {}

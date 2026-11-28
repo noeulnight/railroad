@@ -1,4 +1,6 @@
 export const TRAIN_POLL_INTERVAL_MS = 5_000;
+export const TRAIN_POLL_MAX_BACKOFF_MS = 60_000;
+export const TRAIN_POLL_IDLE_STOP_MS = 10_000;
 export const TRAIN_EARTH_RADIUS_KM = 6_371.0088;
 export const TRAIN_FALLBACK_MAX_SPEED_KMH = 350;
 export const TRAIN_MAX_SPEED_KMH_BY_TYPE: Readonly<Record<string, number>> = {

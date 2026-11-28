@@ -1,11 +1,8 @@
-import { memo, useEffect } from "react";
-import type { Map as MapInstance, RasterTileSource } from "maplibre-gl";
+import { memo, useEffect, useRef } from "react";
+import type { Map as MapInstance } from "maplibre-gl";
 import { MapResizeHandler } from "@/pages/live-map/ui/components/MapResizeHandler";
 import { MapZoomTracker } from "@/pages/live-map/ui/components/MapZoomTracker";
-import {
-  BASE_SOURCE_ID,
-  getBaseTiles,
-} from "@/pages/live-map/ui/components/mapStyle";
+import { getMapStyleUrl } from "@/pages/live-map/ui/components/mapStyle";
 
 export const StaticMapLayers = memo(function StaticMapLayers(props: {
   map: MapInstance;
@@ -25,24 +22,15 @@ export const StaticMapLayers = memo(function StaticMapLayers(props: {
     focusKey,
     focusZoom,
   } = props;
+  const appliedThemeRef = useRef(theme);
 
   useEffect(() => {
-    const updateTiles = () => {
-      const source = map.getSource(BASE_SOURCE_ID) as
-        | RasterTileSource
-        | undefined;
-      source?.setTiles(getBaseTiles(theme));
-    };
-
-    if (map.isStyleLoaded()) {
-      updateTiles();
+    if (appliedThemeRef.current === theme) {
       return;
     }
 
-    map.once("load", updateTiles);
-    return () => {
-      map.off("load", updateTiles);
-    };
+    appliedThemeRef.current = theme;
+    map.setStyle(getMapStyleUrl(theme));
   }, [map, theme]);
 
   return (

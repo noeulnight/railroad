@@ -6,6 +6,7 @@ boundary value, pass typed DTOs or domain contracts inward.
 Allowed boundaries:
 
 - Korail GIS and schedule API payload normalization in `KorailService`.
+- Webshare Proxy API v2 list payload normalization in `KorailProxyService`.
 - Compact Korail date-time string parsing in `parseKorailDateTime`.
 - Derived train speed validation in `calculateTrainSpeedKmh`, where normalized
   provider coordinates can produce non-finite or physically implausible values.

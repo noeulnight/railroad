@@ -9,13 +9,31 @@ import type {
 
 type TrainEventSubscriber = (event: TrainStreamMessage) => void;
 
+export interface TrainStreamLifecycleHandlers {
+  onFirstSubscriber: () => void;
+  onLastSubscriber: () => void;
+}
+
 @Injectable()
 export class TrainStreamBroadcasterService {
   private readonly subscribers = new Set<TrainEventSubscriber>();
   private latestSnapshot?: TrainSnapshotEventData;
+  private lifecycleHandlers?: TrainStreamLifecycleHandlers;
   private readonly snapshotWaiters = new Set<
     (snapshot: TrainSnapshotEventData | undefined) => void
   >();
+
+  public setLifecycleHandlers(handlers: TrainStreamLifecycleHandlers) {
+    this.lifecycleHandlers = handlers;
+  }
+
+  public getSubscriberCount(): number {
+    return this.subscribers.size;
+  }
+
+  public clearSnapshot() {
+    this.latestSnapshot = undefined;
+  }
 
   public createEventsStream(
     request: Pick<Request, 'on' | 'off'>,
@@ -108,11 +126,20 @@ export class TrainStreamBroadcasterService {
   }
 
   private subscribe(subscriber: TrainEventSubscriber) {
+    const wasEmpty = this.subscribers.size === 0;
     this.subscribers.add(subscriber);
+
+    if (wasEmpty) {
+      this.lifecycleHandlers?.onFirstSubscriber();
+    }
   }
 
   private unsubscribe(subscriber: TrainEventSubscriber) {
-    this.subscribers.delete(subscriber);
+    const removed = this.subscribers.delete(subscriber);
+
+    if (removed && this.subscribers.size === 0) {
+      this.lifecycleHandlers?.onLastSubscriber();
+    }
   }
 
   private async waitForSnapshot(

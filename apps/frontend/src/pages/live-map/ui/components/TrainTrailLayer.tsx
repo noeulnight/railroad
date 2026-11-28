@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type {
   ExpressionSpecification,
   GeoJSONSource,
@@ -15,53 +15,59 @@ export function TrainTrailLayer(props: {
   positions: TrainPositionSample[];
   color: string;
 }) {
-  useEffect(() => {
-    const addLayers = () => {
-      if (props.map.getSource(SOURCE_ID)) return;
+  const positionsRef = useRef(props.positions);
+  const colorRef = useRef(props.color);
 
-      props.map.addSource(SOURCE_ID, {
-        type: "geojson",
-        data: createTrailData([]),
-        lineMetrics: true,
-      });
-      props.map.addLayer({
-        id: GLOW_LAYER_ID,
-        type: "line",
-        source: SOURCE_ID,
-        layout: {
-          "line-cap": "round",
-          "line-join": "round",
-        },
-        paint: {
-          "line-color": "#ffffff",
-          "line-width": ["interpolate", ["linear"], ["zoom"], 6, 3, 15, 9],
-          "line-opacity": 0.2,
-          "line-blur": 3,
-        },
-      });
-      props.map.addLayer({
-        id: LINE_LAYER_ID,
-        type: "line",
-        source: SOURCE_ID,
-        layout: {
-          "line-cap": "round",
-          "line-join": "round",
-        },
-        paint: {
-          "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.5, 15, 4],
-          "line-gradient": createTrailGradient("#ffffff"),
-        },
-      });
+  useEffect(() => {
+    const syncStyle = () => {
+      if (!props.map.getSource(SOURCE_ID)) {
+        props.map.addSource(SOURCE_ID, {
+          type: "geojson",
+          data: createTrailData(positionsRef.current),
+          lineMetrics: true,
+        });
+      }
+      if (!props.map.getLayer(GLOW_LAYER_ID)) {
+        props.map.addLayer({
+          id: GLOW_LAYER_ID,
+          type: "line",
+          source: SOURCE_ID,
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": colorRef.current,
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 3, 15, 9],
+            "line-opacity": 0.2,
+            "line-blur": 3,
+          },
+        });
+      }
+      if (!props.map.getLayer(LINE_LAYER_ID)) {
+        props.map.addLayer({
+          id: LINE_LAYER_ID,
+          type: "line",
+          source: SOURCE_ID,
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.5, 15, 4],
+            "line-gradient": createTrailGradient(colorRef.current),
+          },
+        });
+      }
     };
 
     if (props.map.isStyleLoaded()) {
-      addLayers();
-    } else {
-      props.map.once("load", addLayers);
+      syncStyle();
     }
+    props.map.on("style.load", syncStyle);
 
     return () => {
-      props.map.off("load", addLayers);
+      props.map.off("style.load", syncStyle);
       if (props.map.getLayer(LINE_LAYER_ID)) props.map.removeLayer(LINE_LAYER_ID);
       if (props.map.getLayer(GLOW_LAYER_ID)) props.map.removeLayer(GLOW_LAYER_ID);
       if (props.map.getSource(SOURCE_ID)) props.map.removeSource(SOURCE_ID);
@@ -69,6 +75,9 @@ export function TrainTrailLayer(props: {
   }, [props.map]);
 
   useEffect(() => {
+    positionsRef.current = props.positions;
+    colorRef.current = props.color;
+
     const source = props.map.getSource(SOURCE_ID) as GeoJSONSource | undefined;
 
     source?.setData(createTrailData(props.positions));

@@ -16,7 +16,8 @@ import { StationMarkersLayer } from "@/pages/live-map/ui/components/StationMarke
 import { StationPopup } from "@/pages/live-map/ui/components/StationPopup";
 import { StaticMapLayers } from "@/pages/live-map/ui/components/StaticMapLayers";
 import {
-  createMapStyle,
+  getMapStyleUrl,
+  KORAIL_ATTRIBUTION,
   MIN_MAP_ZOOM,
 } from "@/pages/live-map/ui/components/mapStyle";
 import { TrainMarkersLayer } from "@/pages/live-map/ui/components/TrainMarkersLayer";
@@ -114,7 +115,10 @@ export function LiveMapPage() {
 
     const mapInstance = new MapLibreMap({
       container: mapContainerRef.current,
-      style: createMapStyle(initialThemeRef.current),
+      style: getMapStyleUrl(initialThemeRef.current),
+      attributionControl: {
+        customAttribution: KORAIL_ATTRIBUTION,
+      },
       center: INITIAL_POSITION,
       zoom: initialZoomRef.current,
       minZoom: MIN_MAP_ZOOM,

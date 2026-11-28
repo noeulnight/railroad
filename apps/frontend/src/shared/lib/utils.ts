@@ -97,12 +97,13 @@ export function formatTrainSpeed(speedKmh: number | null) {
 
 export function getScheduleDate(train: Train) {
   const referenceDate = train.departure.date || train.arrival.date;
+  const date = referenceDate ? new Date(referenceDate) : new Date();
 
-  if (!referenceDate) {
-    return new Date().toISOString().slice(0, 10).replaceAll("-", "");
-  }
-
-  return referenceDate.slice(0, 10).replaceAll("-", "");
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Seoul",
+  })
+    .format(date)
+    .replaceAll("-", "");
 }
 
 export function formatChartLabel(value: string) {

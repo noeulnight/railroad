@@ -1,14 +1,26 @@
 import { Logger } from '@nestjs/common';
+import { EventEmitter } from 'events';
 import { Direction } from 'src/korail/interfaces/train.interface';
 import { KorailService } from 'src/korail/korail.service';
 import type { Train } from '../interfaces/train.interface';
-import { TrainStreamBroadcasterService } from '../runtime/train-stream-broadcaster.service';
+import {
+  TRAIN_POLL_IDLE_STOP_MS,
+  TRAIN_POLL_INTERVAL_MS,
+} from '../constants/train.constants';
 import { TrainPollingService } from '../runtime/train-polling.service';
+import { TrainStreamBroadcasterService } from '../runtime/train-stream-broadcaster.service';
 
 describe('TrainPollingService', () => {
   let korailService: jest.Mocked<Pick<KorailService, 'getTrains'>>;
   let broadcaster: jest.Mocked<
-    Pick<TrainStreamBroadcasterService, 'publishPollResult' | 'getSnapshot'>
+    Pick<
+      TrainStreamBroadcasterService,
+      | 'publishPollResult'
+      | 'getSnapshot'
+      | 'setLifecycleHandlers'
+      | 'clearSnapshot'
+      | 'getSubscriberCount'
+    >
   >;
   let service: TrainPollingService;
 
@@ -19,6 +31,9 @@ describe('TrainPollingService', () => {
     broadcaster = {
       publishPollResult: jest.fn(),
       getSnapshot: jest.fn(),
+      setLifecycleHandlers: jest.fn(),
+      clearSnapshot: jest.fn(),
+      getSubscriberCount: jest.fn().mockReturnValue(1),
     };
     service = new TrainPollingService(
       korailService as unknown as KorailService,
@@ -27,8 +42,99 @@ describe('TrainPollingService', () => {
   });
 
   afterEach(() => {
+    service.stop();
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  it('does not poll on module init when no subscribers are connected', async () => {
+    jest.useFakeTimers();
+    korailService.getTrains.mockResolvedValue([createTrain()]);
+
+    service.onModuleInit();
+    await flushPromises();
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS * 3);
+    await flushPromises();
+
+    expect(broadcaster.setLifecycleHandlers).toHaveBeenCalledTimes(1);
+    expect(korailService.getTrains).not.toHaveBeenCalled();
+  });
+
+  it('starts polling when the first subscriber connects and stops after idle delay when all leave', async () => {
+    jest.useFakeTimers();
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const realBroadcaster = new TrainStreamBroadcasterService();
+    const onDemandService = new TrainPollingService(
+      korailService as unknown as KorailService,
+      realBroadcaster,
+    );
+    korailService.getTrains.mockResolvedValue([createTrain()]);
+
+    onDemandService.onModuleInit();
+    expect(korailService.getTrains).not.toHaveBeenCalled();
+
+    const request = new EventEmitter();
+    const subscription = realBroadcaster
+      .createEventsStream(request)
+      .subscribe();
+
+    await flushPromises();
+    expect(korailService.getTrains).toHaveBeenCalledTimes(1);
+    expect(realBroadcaster.getSnapshot()).toBeDefined();
+
+    request.emit('close');
+    subscription.unsubscribe();
+
+    // Still within grace period before idle stop
+    jest.advanceTimersByTime(TRAIN_POLL_IDLE_STOP_MS);
+    await flushPromises();
+
+    const callsAtStop = korailService.getTrains.mock.calls.length;
+    expect(realBroadcaster.getSnapshot()).toBeUndefined();
+
+    // No further polling after idle stop
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS * 3);
+    await flushPromises();
+    expect(korailService.getTrains).toHaveBeenCalledTimes(callsAtStop);
+
+    onDemandService.onModuleDestroy();
+  });
+
+  it('cancels idle stop when another subscriber reconnects within the grace period', async () => {
+    jest.useFakeTimers();
+    const realBroadcaster = new TrainStreamBroadcasterService();
+    const onDemandService = new TrainPollingService(
+      korailService as unknown as KorailService,
+      realBroadcaster,
+    );
+    korailService.getTrains.mockResolvedValue([createTrain()]);
+
+    onDemandService.onModuleInit();
+
+    const firstRequest = new EventEmitter();
+    const firstSub = realBroadcaster
+      .createEventsStream(firstRequest)
+      .subscribe();
+    await flushPromises();
+
+    firstRequest.emit('close');
+    firstSub.unsubscribe();
+
+    jest.advanceTimersByTime(TRAIN_POLL_IDLE_STOP_MS / 2);
+    const secondRequest = new EventEmitter();
+    const secondSub = realBroadcaster
+      .createEventsStream(secondRequest)
+      .subscribe();
+
+    jest.advanceTimersByTime(TRAIN_POLL_IDLE_STOP_MS);
+    await flushPromises();
+
+    expect(realBroadcaster.getSnapshot()).toBeDefined();
+    expect(korailService.getTrains.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+    secondRequest.emit('close');
+    secondSub.unsubscribe();
+    onDemandService.onModuleDestroy();
   });
 
   it('reuses a single in-flight poll and keeps polling on the interval', async () => {
@@ -48,34 +154,45 @@ describe('TrainPollingService', () => {
 
     expect(korailService.getTrains).toHaveBeenCalledTimes(1);
 
-    jest.advanceTimersByTime(5_000);
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
     expect(korailService.getTrains).toHaveBeenCalledTimes(1);
 
     resolveFirstPoll([createTrain()]);
     await flushPromises();
 
-    jest.advanceTimersByTime(5_000);
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
     await flushPromises();
 
     expect(korailService.getTrains).toHaveBeenCalledTimes(2);
     expect(broadcaster.publishPollResult).toHaveBeenCalledTimes(2);
   });
 
-  it('logs polling failures and keeps the timer alive', async () => {
+  it('backs off polling on consecutive failures and resets on recovery', async () => {
     jest.useFakeTimers();
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     korailService.getTrains
       .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce([createTrain()])
       .mockResolvedValueOnce([createTrain()]);
 
     service.start();
     await flushPromises();
 
-    jest.advanceTimersByTime(5_000);
+    // First failure backs off to 10s (2x 5s)
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
     await flushPromises();
+    expect(korailService.getTrains).toHaveBeenCalledTimes(1);
 
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
+    await flushPromises();
     expect(korailService.getTrains).toHaveBeenCalledTimes(2);
     expect(broadcaster.publishPollResult).toHaveBeenCalledTimes(1);
+
+    // After recovery, interval resets to 5s
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
+    await flushPromises();
+    expect(korailService.getTrains).toHaveBeenCalledTimes(3);
+    expect(broadcaster.publishPollResult).toHaveBeenCalledTimes(2);
   });
 
   it('uses time since the position actually changed across stale polls', async () => {
@@ -98,7 +215,7 @@ describe('TrainPollingService', () => {
     await flushPromises();
 
     for (let poll = 0; poll < 3; poll += 1) {
-      jest.advanceTimersByTime(5_000);
+      jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
       await flushPromises();
     }
 
@@ -127,21 +244,21 @@ describe('TrainPollingService', () => {
     service.start();
     await flushPromises();
 
-    jest.advanceTimersByTime(5_000);
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
     await flushPromises();
     expect(
       broadcaster.publishPollResult.mock.calls.at(-1)?.[0].batch.trains[0]
         .speedKmh,
     ).toBeNull();
 
-    jest.advanceTimersByTime(5_000);
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
     await flushPromises();
     expect(
       broadcaster.publishPollResult.mock.calls.at(-1)?.[0].batch.trains[0]
         .speedKmh,
     ).toBeNull();
 
-    jest.advanceTimersByTime(5_000);
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
     await flushPromises();
     const recoveredResult =
       broadcaster.publishPollResult.mock.calls.at(-1)?.[0];
@@ -167,7 +284,7 @@ describe('TrainPollingService', () => {
 
     service.start();
     await flushPromises();
-    jest.advanceTimersByTime(5_000);
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
     await flushPromises();
 
     const result = broadcaster.publishPollResult.mock.calls.at(-1)?.[0];
@@ -197,16 +314,16 @@ describe('TrainPollingService', () => {
 
     service.start();
     await flushPromises();
-    jest.advanceTimersByTime(5_000);
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
     await flushPromises();
-    jest.advanceTimersByTime(5_000);
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
     await flushPromises();
 
     const result = broadcaster.publishPollResult.mock.calls.at(-1)?.[0];
     expect(result?.batch.trains[0].speedKmh).toBeCloseTo(250, 0);
   });
 
-  it('stops polling cleanly', async () => {
+  it('stops polling cleanly and clears snapshot', async () => {
     jest.useFakeTimers();
     korailService.getTrains.mockResolvedValue([createTrain()]);
 
@@ -214,24 +331,11 @@ describe('TrainPollingService', () => {
     await flushPromises();
     service.stop();
 
-    jest.advanceTimersByTime(5_000);
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
     await flushPromises();
 
     expect(korailService.getTrains).toHaveBeenCalledTimes(1);
-  });
-
-  it('starts and stops polling with module lifecycle', async () => {
-    jest.useFakeTimers();
-    korailService.getTrains.mockResolvedValue([createTrain()]);
-
-    service.onModuleInit();
-    await flushPromises();
-    service.onModuleDestroy();
-
-    jest.advanceTimersByTime(5_000);
-    await flushPromises();
-
-    expect(korailService.getTrains).toHaveBeenCalledTimes(1);
+    expect(broadcaster.clearSnapshot).toHaveBeenCalled();
   });
 });
 

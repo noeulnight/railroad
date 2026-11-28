@@ -77,6 +77,33 @@ describe('TrainStreamBroadcasterService', () => {
       type: 'updated',
     });
   });
+
+  it('notifies lifecycle handlers only on 0->1 and 1->0 subscriber transitions', () => {
+    const onFirstSubscriber = jest.fn();
+    const onLastSubscriber = jest.fn();
+    service.setLifecycleHandlers({ onFirstSubscriber, onLastSubscriber });
+
+    const req1 = new EventEmitter();
+    const req2 = new EventEmitter();
+
+    const sub1 = service.createEventsStream(req1).subscribe();
+    expect(onFirstSubscriber).toHaveBeenCalledTimes(1);
+    expect(service.getSubscriberCount()).toBe(1);
+
+    const sub2 = service.createEventsStream(req2).subscribe();
+    expect(onFirstSubscriber).toHaveBeenCalledTimes(1);
+    expect(service.getSubscriberCount()).toBe(2);
+
+    req1.emit('close');
+    sub1.unsubscribe();
+    expect(onLastSubscriber).not.toHaveBeenCalled();
+    expect(service.getSubscriberCount()).toBe(1);
+
+    req2.emit('close');
+    sub2.unsubscribe();
+    expect(onLastSubscriber).toHaveBeenCalledTimes(1);
+    expect(service.getSubscriberCount()).toBe(0);
+  });
 });
 
 function createTrain(overrides: Partial<Train> = {}): Train {
