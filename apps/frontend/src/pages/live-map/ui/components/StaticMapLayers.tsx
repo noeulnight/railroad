@@ -2,7 +2,10 @@ import { memo, useEffect, useRef } from "react";
 import type { Map as MapInstance } from "maplibre-gl";
 import { MapResizeHandler } from "@/pages/live-map/ui/components/MapResizeHandler";
 import { MapZoomTracker } from "@/pages/live-map/ui/components/MapZoomTracker";
-import { getMapStyleUrl } from "@/pages/live-map/ui/components/mapStyle";
+import {
+  getMapStyleUrl,
+  withRailwayOverlay,
+} from "@/pages/live-map/ui/components/mapStyle";
 
 export const StaticMapLayers = memo(function StaticMapLayers(props: {
   map: MapInstance;
@@ -30,7 +33,9 @@ export const StaticMapLayers = memo(function StaticMapLayers(props: {
     }
 
     appliedThemeRef.current = theme;
-    map.setStyle(getMapStyleUrl(theme));
+    map.setStyle(getMapStyleUrl(theme), {
+      transformStyle: withRailwayOverlay,
+    });
   }, [map, theme]);
 
   return (

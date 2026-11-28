@@ -268,14 +268,15 @@ describe('TrainPollingService', () => {
     expect(recoveredResult?.deltas[0]).toMatchObject({ type: 'updated' });
   });
 
-  it('rejects a speed above the train type maximum', async () => {
+  it('rejects a speed above the train type maximum plus tolerance', async () => {
     jest.useFakeTimers();
     const firstTrain = createTrain({ type: 'KTX-이음' });
     const movedTrain = createTrain({
       type: 'KTX-이음',
       geometry: {
         ...firstTrain.geometry,
-        latitude: firstTrain.geometry.latitude + 0.0037468,
+        // ~0.45 km in 5s = ~324 km/h > 260 * 1.1 (286 km/h)
+        latitude: firstTrain.geometry.latitude + 0.00405,
       },
     });
     korailService.getTrains
@@ -291,7 +292,7 @@ describe('TrainPollingService', () => {
     expect(result?.batch.trains[0].speedKmh).toBeNull();
   });
 
-  it('averages the last two valid movement intervals', async () => {
+  it('computes time-weighted average speed across movement intervals', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-03-09T00:00:00.000Z'));
     const firstTrain = createTrain();
@@ -321,6 +322,108 @@ describe('TrainPollingService', () => {
 
     const result = broadcaster.publishPollResult.mock.calls.at(-1)?.[0];
     expect(result?.batch.trains[0].speedKmh).toBeCloseTo(250, 0);
+  });
+
+  it('marks a train as stopped (0 km/h) after 30s stationary and recovers cleanly on departure', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-03-09T00:00:00.000Z'));
+    const stationTrain = createTrain();
+    const movingTrain = createTrain({
+      geometry: {
+        ...stationTrain.geometry,
+        // ~0.25 km in 5s = ~180 km/h
+        latitude: stationTrain.geometry.latitude + 0.0022483,
+      },
+    });
+    const departedTrain = createTrain({
+      geometry: {
+        ...movingTrain.geometry,
+        // ~0.125 km in 5s = ~90 km/h after leaving station
+        latitude: movingTrain.geometry.latitude + 0.0011241,
+      },
+    });
+
+    korailService.getTrains
+      .mockResolvedValueOnce([stationTrain])
+      .mockResolvedValueOnce([movingTrain])
+      .mockResolvedValueOnce([movingTrain])
+      .mockResolvedValueOnce([movingTrain])
+      .mockResolvedValueOnce([movingTrain])
+      .mockResolvedValueOnce([movingTrain])
+      .mockResolvedValueOnce([movingTrain])
+      .mockResolvedValueOnce([movingTrain])
+      .mockResolvedValueOnce([departedTrain]);
+
+    service.start();
+    await flushPromises();
+
+    // t=5s: moving at ~180 km/h
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
+    await flushPromises();
+    expect(
+      broadcaster.publishPollResult.mock.calls.at(-1)?.[0].batch.trains[0]
+        .speedKmh,
+    ).toBeCloseTo(180, 0);
+
+    // t=10s..30s: still stationary (< 30s keeps speed, at 30s stationary -> 0 km/h)
+    for (let i = 0; i < 6; i += 1) {
+      jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
+      await flushPromises();
+    }
+    expect(
+      broadcaster.publishPollResult.mock.calls.at(-1)?.[0].batch.trains[0]
+        .speedKmh,
+    ).toBe(0);
+
+    // t=40s: train departs -> measured from lastSeenAt (5s ago), ~90 km/h
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
+    await flushPromises();
+    expect(
+      broadcaster.publishPollResult.mock.calls.at(-1)?.[0].batch.trains[0]
+        .speedKmh,
+    ).toBeCloseTo(90, 0);
+  });
+
+  it('recovers immediately after a tunnel jump once normal movement resumes', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-03-09T00:00:00.000Z'));
+    const beforeTunnel = createTrain();
+    const afterTunnel = createTrain({
+      geometry: {
+        ...beforeTunnel.geometry,
+        // 5 km sudden jump in 5s -> implausible
+        latitude: beforeTunnel.geometry.latitude + 0.045,
+      },
+    });
+    const resumingNormal = createTrain({
+      geometry: {
+        ...afterTunnel.geometry,
+        // 0.25 km in 5s = ~180 km/h from afterTunnel
+        latitude: afterTunnel.geometry.latitude + 0.0022483,
+      },
+    });
+
+    korailService.getTrains
+      .mockResolvedValueOnce([beforeTunnel])
+      .mockResolvedValueOnce([afterTunnel])
+      .mockResolvedValueOnce([resumingNormal]);
+
+    service.start();
+    await flushPromises();
+
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
+    await flushPromises();
+    expect(
+      broadcaster.publishPollResult.mock.calls.at(-1)?.[0].batch.trains[0]
+        .speedKmh,
+    ).toBeNull();
+
+    jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
+    await flushPromises();
+    expect(
+      broadcaster.publishPollResult.mock.calls.at(-1)?.[0].batch.trains[0]
+        .speedKmh,
+    ).toBeCloseTo(180, 0);
   });
 
   it('stops polling cleanly and clears snapshot', async () => {

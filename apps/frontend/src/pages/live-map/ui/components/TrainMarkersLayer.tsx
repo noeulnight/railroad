@@ -65,104 +65,119 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
     onTrainToggle,
     onTrainClear,
   } = props;
-  const [layersReady, setLayersReady] = useState(false);
+  const [styleVersion, setStyleVersion] = useState(0);
   const labelImageIdsRef = useRef(new Set<string>());
   const displayedPositionsRef = useRef(new Map<string, [number, number]>());
 
   useEffect(() => {
     const addLayers = () => {
-      if (map.getSource(SOURCE_ID)) return;
+      if (!map.isStyleLoaded() || map.getSource(SOURCE_ID)) return;
 
+      labelImageIdsRef.current.clear();
       map.addSource(SOURCE_ID, {
         type: "geojson",
         data: emptyTrainData(),
       });
-      map.addImage(ARROW_IMAGE_ID, createArrowImage(), {
-        pixelRatio: IMAGE_PIXEL_RATIO,
-      });
-      map.addLayer({
-        id: SHADOW_LAYER_ID,
-        type: "circle",
-        source: SOURCE_ID,
-        paint: {
-          "circle-color": "rgba(15, 23, 42, 0.22)",
-          "circle-blur": 0.35,
-          "circle-radius": [
-            "step",
-            ["zoom"],
-            ["case", ["==", ["get", "selected"], 1], 16, 11],
-            7.5,
-            ["case", ["==", ["get", "selected"], 1], 16, 15],
-          ],
-        },
-      });
-      map.addLayer({
-        id: CIRCLE_LAYER_ID,
-        type: "circle",
-        source: SOURCE_ID,
-        paint: {
-          "circle-color": ["get", "color"],
-          "circle-radius": [
-            "step",
-            ["zoom"],
-            ["case", ["==", ["get", "selected"], 1], 13, 8],
-            7.5,
-            ["case", ["==", ["get", "selected"], 1], 13, 12],
-          ],
-        },
-      });
-      map.addLayer({
-        id: ARROW_LAYER_ID,
-        type: "symbol",
-        source: SOURCE_ID,
-        layout: {
-          "icon-image": ARROW_IMAGE_ID,
-          "icon-allow-overlap": true,
-          "icon-ignore-placement": true,
-          "icon-rotate": ["get", "bearing"],
-          "icon-rotation-alignment": "viewport",
-          "icon-size": [
-            "step",
-            ["zoom"],
-            ["case", ["==", ["get", "selected"], 1], 1.1, 0.75],
-            7.5,
-            ["case", ["==", ["get", "selected"], 1], 1.1, 1],
-          ],
-        },
-      });
-      map.addLayer({
-        id: DELAY_LAYER_ID,
-        type: "circle",
-        source: SOURCE_ID,
-        filter: ["==", ["get", "delayed"], 1],
-        paint: {
-          "circle-color": "#ef4444",
-          "circle-radius": 3,
-          "circle-translate": [7, -7],
-          "circle-translate-anchor": "viewport",
-        },
-      });
-      map.addLayer({
-        id: LABEL_LAYER_ID,
-        type: "symbol",
-        source: SOURCE_ID,
-        minzoom: TRAIN_LABEL_MIN_ZOOM,
-        layout: {
-          "icon-image": ["get", "labelImageId"],
-          "icon-anchor": "left",
-          "icon-offset": [14, 0],
-          "icon-allow-overlap": true,
-          "icon-ignore-placement": true,
-        },
-      });
-      setLayersReady(true);
+      if (!map.hasImage(ARROW_IMAGE_ID)) {
+        map.addImage(ARROW_IMAGE_ID, createArrowImage(), {
+          pixelRatio: IMAGE_PIXEL_RATIO,
+        });
+      }
+      if (!map.getLayer(SHADOW_LAYER_ID)) {
+        map.addLayer({
+          id: SHADOW_LAYER_ID,
+          type: "circle",
+          source: SOURCE_ID,
+          paint: {
+            "circle-color": "rgba(15, 23, 42, 0.22)",
+            "circle-blur": 0.35,
+            "circle-radius": [
+              "step",
+              ["zoom"],
+              ["case", ["==", ["get", "selected"], 1], 16, 11],
+              7.5,
+              ["case", ["==", ["get", "selected"], 1], 16, 15],
+            ],
+          },
+        });
+      }
+      if (!map.getLayer(CIRCLE_LAYER_ID)) {
+        map.addLayer({
+          id: CIRCLE_LAYER_ID,
+          type: "circle",
+          source: SOURCE_ID,
+          paint: {
+            "circle-color": ["get", "color"],
+            "circle-radius": [
+              "step",
+              ["zoom"],
+              ["case", ["==", ["get", "selected"], 1], 13, 8],
+              7.5,
+              ["case", ["==", ["get", "selected"], 1], 13, 12],
+            ],
+          },
+        });
+      }
+      if (!map.getLayer(ARROW_LAYER_ID)) {
+        map.addLayer({
+          id: ARROW_LAYER_ID,
+          type: "symbol",
+          source: SOURCE_ID,
+          layout: {
+            "icon-image": ARROW_IMAGE_ID,
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+            "icon-rotate": ["get", "bearing"],
+            "icon-rotation-alignment": "viewport",
+            "icon-size": [
+              "step",
+              ["zoom"],
+              ["case", ["==", ["get", "selected"], 1], 1.1, 0.75],
+              7.5,
+              ["case", ["==", ["get", "selected"], 1], 1.1, 1],
+            ],
+          },
+        });
+      }
+      if (!map.getLayer(DELAY_LAYER_ID)) {
+        map.addLayer({
+          id: DELAY_LAYER_ID,
+          type: "circle",
+          source: SOURCE_ID,
+          filter: ["==", ["get", "delayed"], 1],
+          paint: {
+            "circle-color": "#ef4444",
+            "circle-radius": 3,
+            "circle-translate": [7, -7],
+            "circle-translate-anchor": "viewport",
+          },
+        });
+      }
+      if (!map.getLayer(LABEL_LAYER_ID)) {
+        map.addLayer({
+          id: LABEL_LAYER_ID,
+          type: "symbol",
+          source: SOURCE_ID,
+          minzoom: TRAIN_LABEL_MIN_ZOOM,
+          layout: {
+            "icon-image": ["get", "labelImageId"],
+            "icon-anchor": "left",
+            "icon-offset": [14, 0],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+        });
+      }
+      setStyleVersion((version) => version + 1);
     };
 
     if (map.isStyleLoaded()) addLayers();
-    else map.once("load", addLayers);
+    map.on("load", addLayers);
+    map.on("styledata", addLayers);
 
     return () => {
       map.off("load", addLayers);
+      map.off("styledata", addLayers);
       for (const layerId of [
         LABEL_LAYER_ID,
         DELAY_LAYER_ID,
@@ -184,7 +199,7 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
   }, [map]);
 
   useEffect(() => {
-    if (!layersReady) return;
+    if (styleVersion === 0) return;
 
     const source = map.getSource(SOURCE_ID) as GeoJSONSource | undefined;
     if (!source) return;
@@ -271,7 +286,7 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
 
     return () => cancelAnimationFrame(animationFrameId);
   }, [
-    layersReady,
+    styleVersion,
     map,
     selectedTrainId,
     theme,

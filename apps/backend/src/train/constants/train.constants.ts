@@ -3,6 +3,10 @@ export const TRAIN_POLL_MAX_BACKOFF_MS = 60_000;
 export const TRAIN_POLL_IDLE_STOP_MS = 10_000;
 export const TRAIN_EARTH_RADIUS_KM = 6_371.0088;
 export const TRAIN_FALLBACK_MAX_SPEED_KMH = 350;
+export const TRAIN_SPEED_MAX_TOLERANCE_RATIO = 1.1;
+export const TRAIN_STOPPED_THRESHOLD_MS = 30_000;
+export const TRAIN_SPEED_WINDOW_SIZE = 4;
+export const TRAIN_SPEED_SAMPLE_MAX_AGE_MS = 90_000;
 export const TRAIN_MAX_SPEED_KMH_BY_TYPE: Readonly<Record<string, number>> = {
   KTX: 305,
   'KTX-산천': 305,

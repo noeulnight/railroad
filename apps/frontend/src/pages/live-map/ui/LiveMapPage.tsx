@@ -17,8 +17,9 @@ import { StationPopup } from "@/pages/live-map/ui/components/StationPopup";
 import { StaticMapLayers } from "@/pages/live-map/ui/components/StaticMapLayers";
 import {
   getMapStyleUrl,
-  KORAIL_ATTRIBUTION,
+  MAP_CUSTOM_ATTRIBUTION,
   MIN_MAP_ZOOM,
+  withRailwayOverlay,
 } from "@/pages/live-map/ui/components/mapStyle";
 import { TrainMarkersLayer } from "@/pages/live-map/ui/components/TrainMarkersLayer";
 import { TrainPopup } from "@/pages/live-map/ui/components/TrainPopup";
@@ -115,10 +116,10 @@ export function LiveMapPage() {
 
     const mapInstance = new MapLibreMap({
       container: mapContainerRef.current,
-      style: getMapStyleUrl(initialThemeRef.current),
       attributionControl: {
-        customAttribution: KORAIL_ATTRIBUTION,
+        customAttribution: MAP_CUSTOM_ATTRIBUTION,
       },
+      fadeDuration: 0,
       center: INITIAL_POSITION,
       zoom: initialZoomRef.current,
       minZoom: MIN_MAP_ZOOM,
@@ -127,6 +128,9 @@ export function LiveMapPage() {
       renderWorldCopies: false,
     });
 
+    mapInstance.setStyle(getMapStyleUrl(initialThemeRef.current), {
+      transformStyle: withRailwayOverlay,
+    });
     setMap(mapInstance);
 
     return () => {
@@ -204,6 +208,7 @@ export function LiveMapPage() {
           <StationMarkersLayer
             map={map}
             stations={renderedStations}
+            theme={theme}
             selectedStationName={selectedStationName}
             onStationToggle={handleStationToggle}
           />

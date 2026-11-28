@@ -24,7 +24,9 @@ export type TrainPositionSample = {
 
 export type TrainPositionHistory = {
   samples: TrainPositionSample[];
+  lastSeenAt: number;
   speedKmh: number | null;
+  pendingJumpSample?: TrainPositionSample;
 };
 
 export type TrainStreamMessage =

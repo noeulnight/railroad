@@ -13,12 +13,14 @@ import {
 } from '../utils/diff-trains.util';
 import {
   calculateTrainSpeedKmh,
+  calculateWindowedTrainSpeedKmh,
   hasSameTrainPosition,
 } from '../utils/calculate-train-speed.util';
 import { TrainStreamBroadcasterService } from './train-stream-broadcaster.service';
 import type {
   TrainPollResult,
   TrainPositionHistory,
+  TrainPositionSample,
 } from '../types/train-runtime.type';
 import {
   TRAIN_FALLBACK_MAX_SPEED_KMH,
@@ -26,7 +28,14 @@ import {
   TRAIN_POLL_IDLE_STOP_MS,
   TRAIN_POLL_INTERVAL_MS,
   TRAIN_POLL_MAX_BACKOFF_MS,
+  TRAIN_SPEED_SAMPLE_MAX_AGE_MS,
+  TRAIN_SPEED_WINDOW_SIZE,
+  TRAIN_STOPPED_THRESHOLD_MS,
 } from '../constants/train.constants';
+
+const TRAIN_MAX_SPEED_ENTRIES_BY_LENGTH = Object.entries(
+  TRAIN_MAX_SPEED_KMH_BY_TYPE,
+).sort(([left], [right]) => right.length - left.length);
 
 @Injectable()
 export class TrainPollingService implements OnModuleInit, OnModuleDestroy {
@@ -248,81 +257,121 @@ export class TrainPollingService implements OnModuleInit, OnModuleDestroy {
   }
 
   private attachEstimatedSpeed(train: Train, observedAt: number): Train {
+    const currentSample: TrainPositionSample = {
+      geometry: { ...train.geometry },
+      observedAt,
+    };
     const history = this.positionSamples.get(train.id);
 
-    if (!history) {
+    if (!history || history.samples.length === 0) {
       this.positionSamples.set(train.id, {
-        samples: [{ geometry: { ...train.geometry }, observedAt }],
+        samples: [currentSample],
+        lastSeenAt: observedAt,
         speedKmh: null,
       });
 
       return { ...train, speedKmh: null };
     }
 
-    const previousSample = history.samples.at(-1);
-
-    if (!previousSample) {
-      return { ...train, speedKmh: null };
-    }
+    const previousSample = history.samples[history.samples.length - 1];
 
     if (hasSameTrainPosition(previousSample.geometry, train.geometry)) {
-      return { ...train, speedKmh: history.speedKmh };
+      const stationaryMs = observedAt - previousSample.observedAt;
+      const isStopped = stationaryMs >= TRAIN_STOPPED_THRESHOLD_MS;
+      const speedKmh = isStopped ? 0 : history.speedKmh;
+
+      this.positionSamples.set(train.id, {
+        samples: isStopped ? [previousSample] : history.samples,
+        lastSeenAt: observedAt,
+        speedKmh,
+      });
+
+      return { ...train, speedKmh };
     }
 
     const maximumSpeedKmh = this.getMaximumSpeedKmh(train.type);
+    const wasStopped = history.speedKmh === 0;
+    const effectivePreviousSample: TrainPositionSample = wasStopped
+      ? { geometry: previousSample.geometry, observedAt: history.lastSeenAt }
+      : previousSample;
+
     const latestSpeedKmh = calculateTrainSpeedKmh(
-      previousSample.geometry,
-      train.geometry,
-      observedAt - previousSample.observedAt,
+      effectivePreviousSample.geometry,
+      currentSample.geometry,
+      observedAt - effectivePreviousSample.observedAt,
       maximumSpeedKmh,
     );
 
     if (latestSpeedKmh === null) {
-      return { ...train, speedKmh: null };
-    }
+      const pendingJump = history.pendingJumpSample;
+      if (
+        pendingJump &&
+        !hasSameTrainPosition(pendingJump.geometry, currentSample.geometry)
+      ) {
+        const recoveredSpeedKmh = calculateTrainSpeedKmh(
+          pendingJump.geometry,
+          currentSample.geometry,
+          observedAt - pendingJump.observedAt,
+          maximumSpeedKmh,
+        );
 
-    const olderSample = history.samples.at(-2);
-    if (!olderSample) {
+        if (recoveredSpeedKmh !== null) {
+          this.positionSamples.set(train.id, {
+            samples: [pendingJump, currentSample],
+            lastSeenAt: observedAt,
+            speedKmh: recoveredSpeedKmh,
+          });
+
+          return { ...train, speedKmh: recoveredSpeedKmh };
+        }
+      }
+
       this.positionSamples.set(train.id, {
-        samples: [
-          previousSample,
-          { geometry: { ...train.geometry }, observedAt },
-        ],
-        speedKmh: latestSpeedKmh,
+        ...history,
+        lastSeenAt: observedAt,
+        pendingJumpSample: pendingJump
+          ? hasSameTrainPosition(pendingJump.geometry, currentSample.geometry)
+            ? pendingJump
+            : currentSample
+          : currentSample,
       });
 
-      return { ...train, speedKmh: latestSpeedKmh };
-    }
-
-    const previousSpeedKmh = calculateTrainSpeedKmh(
-      olderSample.geometry,
-      previousSample.geometry,
-      previousSample.observedAt - olderSample.observedAt,
-      maximumSpeedKmh,
-    );
-
-    if (previousSpeedKmh === null) {
       return { ...train, speedKmh: null };
     }
 
-    const speedKmh =
-      Math.round(((previousSpeedKmh + latestSpeedKmh) / 2) * 10) / 10;
+    const minTimestamp = observedAt - TRAIN_SPEED_SAMPLE_MAX_AGE_MS;
+    const baseSamples = wasStopped
+      ? [effectivePreviousSample]
+      : history.samples.filter((sample) => sample.observedAt >= minTimestamp);
+    const nextSamples = [...baseSamples, currentSample].slice(
+      -TRAIN_SPEED_WINDOW_SIZE,
+    );
+    const windowedSpeedKmh =
+      calculateWindowedTrainSpeedKmh(nextSamples, maximumSpeedKmh) ??
+      latestSpeedKmh;
 
     this.positionSamples.set(train.id, {
-      samples: [
-        ...history.samples.slice(-1),
-        { geometry: { ...train.geometry }, observedAt },
-      ],
-      speedKmh,
+      samples: nextSamples,
+      lastSeenAt: observedAt,
+      speedKmh: windowedSpeedKmh,
     });
 
-    return { ...train, speedKmh };
+    return { ...train, speedKmh: windowedSpeedKmh };
   }
 
   private getMaximumSpeedKmh(type: string): number {
-    return (
-      TRAIN_MAX_SPEED_KMH_BY_TYPE[type.toUpperCase()] ??
-      TRAIN_FALLBACK_MAX_SPEED_KMH
-    );
+    const normalized = type.trim().toUpperCase();
+    const direct = TRAIN_MAX_SPEED_KMH_BY_TYPE[normalized];
+    if (direct !== undefined) {
+      return direct;
+    }
+
+    for (const [key, maxSpeed] of TRAIN_MAX_SPEED_ENTRIES_BY_LENGTH) {
+      if (normalized.startsWith(key)) {
+        return maxSpeed;
+      }
+    }
+
+    return TRAIN_FALLBACK_MAX_SPEED_KMH;
   }
 }
