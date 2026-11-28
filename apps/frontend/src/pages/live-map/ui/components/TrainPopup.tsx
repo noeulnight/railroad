@@ -1,5 +1,6 @@
+import { memo, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowRight, ArrowUp, X } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, PanelRight, X } from "lucide-react";
 import { trainQueries } from "@/entities/train/model/trainQueries";
 import {
   cn,
@@ -19,243 +20,500 @@ import type {
   DashboardData,
   TrainScheduleItem,
 } from "@/entities/train/model/types";
+import { Badge } from "@/shared/ui/badge";
+import { Button } from "@/shared/ui/button";
+import { Card } from "@/shared/ui/card";
+import { ScrollArea } from "@/shared/ui/scroll-area";
+import { Skeleton } from "@/shared/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/shared/ui/tooltip";
 
-export function TrainPopup(props: {
+export const TrainPopup = memo(function TrainPopup(props: {
   train: DashboardData["trains"][number];
+  onStationSelect?: (stationName: string) => void;
+  onCollapse?: () => void;
   onClose?: () => void;
 }) {
-  const { train, onClose } = props;
+  const { train, onStationSelect, onCollapse, onClose } = props;
   const scheduleQuery = useQuery(
     trainQueries.schedule(train.id, getScheduleDate(train)),
   );
+  const scheduleItems = useMemo(
+    () => scheduleQuery.data ?? [],
+    [scheduleQuery.data],
+  );
+  const currentStationName = train.currentStation?.name;
+  const currentStationIndex = useMemo(
+    () =>
+      currentStationName
+        ? scheduleItems.findIndex(
+            (item) => item.station.name === currentStationName,
+          )
+        : -1,
+    [currentStationName, scheduleItems],
+  );
+  const isAtTerminus =
+    (currentStationIndex >= 0 &&
+      currentStationIndex === scheduleItems.length - 1) ||
+    Boolean(
+      currentStationName &&
+        train.arrival.stations?.name &&
+        currentStationName === train.arrival.stations.name &&
+        !train.nextStation?.name,
+    );
+  const derivedNextScheduleItem =
+    currentStationIndex >= 0 && currentStationIndex < scheduleItems.length - 1
+      ? scheduleItems[currentStationIndex + 1]
+      : undefined;
+  const resolvedNextStationName =
+    train.nextStation?.name ?? derivedNextScheduleItem?.station.name;
+  const isMovingBetweenStations =
+    !isAtTerminus &&
+    currentStationIndex >= 0 &&
+    currentStationIndex < scheduleItems.length - 1 &&
+    (train.speedKmh !== null
+      ? train.speedKmh > 0
+      : Boolean(train.nextStation?.name));
+  const routeSummary =
+    train.departure.station?.name && train.arrival.stations?.name
+      ? `${train.departure.station.name} → ${train.arrival.stations.name}`
+      : (train.departure.station?.name ??
+        train.arrival.stations?.name ??
+        formatTrainRoute(train));
+  const scheduleSpan = `${formatDateTime(train.departure.date)} → ${formatDelayedArrival(train.arrival.date, train.delay)}`;
 
   return (
     <div className="relative flex h-full min-w-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground">
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5 px-3 pt-3 pb-0 md:gap-2 md:pb-3">
-        <div className="flex items-start gap-2">
-          <div className="flex min-w-0 flex-1 items-start gap-2 rounded-md bg-sidebar-accent p-2 text-sidebar-accent-foreground">
-            <span
-              aria-hidden="true"
-              className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-tl-sm"
-            >
-              <img
-                alt=""
-                className="h-full w-full -scale-x-100 object-contain"
-                src={getTrainImageSrc(train.type)}
-              />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <div className="min-w-0 truncate text-base font-semibold">
-                  {train.type}#{train.id}
-                </div>
-                <div
-                  className={cn("shrink-0 text-xs font-semibold", {
-                    "text-red-500": train.delay > 0,
-                    "text-sidebar-foreground/60": train.delay <= 0,
-                  })}
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 px-3 pt-3 pb-0 md:px-3 md:pt-4 md:pb-3">
+        <div className="relative flex min-h-8 items-center justify-center">
+          {onCollapse ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="상세 정보 접기"
+                  className="absolute left-0 hidden cursor-pointer text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground md:inline-flex"
+                  onClick={onCollapse}
                 >
-                  {formatDelay(train.delay)}
-                </div>
-              </div>
-              <div className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-sidebar-foreground/60">
-                {train.direction === "UP" ? (
-                  <ArrowUp className="size-3 shrink-0 text-blue-600" />
-                ) : (
-                  <ArrowDown className="size-3 shrink-0 text-red-600" />
-                )}
-                <span>{formatDirectionLabel(train.direction)}</span>
-                <span>·</span>
-                <span className="truncate">{formatTrainRoute(train)}</span>
-              </div>
-            </div>
-          </div>
+                  <PanelRight className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="left">상세 정보 접기</TooltipContent>
+            </Tooltip>
+          ) : null}
+          <span className="text-xs font-semibold tracking-wide text-sidebar-foreground/65">
+            열차 상세
+          </span>
           {onClose ? (
-            <button
-              aria-label="열차 정보 닫기"
-              className="flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-foreground md:mt-1 md:size-8 md:rounded-md"
-              onClick={onClose}
+            <Button
               type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="열차 정보 닫기"
+              className="absolute right-0 cursor-pointer text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-foreground md:hidden"
+              onClick={onClose}
             >
               <X className="size-4" />
-            </button>
+            </Button>
           ) : null}
         </div>
 
-        <div className="grid w-full grid-cols-2 gap-1 text-sm">
+        <Card className="w-full min-w-0 flex-row items-start gap-2.5 rounded-lg border-0 bg-sidebar-accent p-2.5 text-sidebar-accent-foreground shadow-none">
+          <span
+            aria-hidden="true"
+            className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-tl-sm"
+          >
+            <img
+              alt=""
+              className="h-full w-full -scale-x-100 object-contain"
+              src={getTrainImageSrc(train.type)}
+            />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <div className="min-w-0 truncate text-[15px] font-semibold tracking-tight">
+                {train.type}#{train.id}
+              </div>
+              <Badge
+                variant={train.delay > 0 ? "destructive" : "secondary"}
+                className={cn(
+                  "rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums shadow-none",
+                  train.delay > 0
+                    ? "bg-red-500/15 text-red-500 hover:bg-red-500/15"
+                    : "bg-sidebar/60 text-sidebar-foreground/65 hover:bg-sidebar/60",
+                )}
+              >
+                {formatDelay(train.delay)}
+              </Badge>
+            </div>
+            <div className="mt-1 flex min-w-0 items-center gap-1 text-xs text-sidebar-foreground/65">
+              {train.direction === "UP" ? (
+                <ArrowUp className="size-3 shrink-0 text-blue-500" />
+              ) : (
+                <ArrowDown className="size-3 shrink-0 text-red-500" />
+              )}
+              <span>{formatDirectionLabel(train.direction)}</span>
+              <span className="text-sidebar-foreground/35">·</span>
+              <span className="truncate font-medium text-sidebar-foreground/85">
+                {routeSummary}
+              </span>
+            </div>
+          </div>
+        </Card>
+
+        <div className="grid w-full grid-cols-2 gap-1.5">
           <InfoItem
-            className="col-span-2"
             label="추정 속도"
             value={formatTrainSpeed(train.speedKmh)}
           />
-          <InfoItem label="현재역" value={train.currentStation?.name ?? "-"} />
-          <InfoItem label="다음역" value={train.nextStation?.name ?? "-"} />
           <InfoItem
-            label="출발역"
-            value={train.departure.station?.name ?? "-"}
-          />
-          <InfoItem
-            label="도착역"
-            value={train.arrival.stations?.name ?? "-"}
-          />
-          <InfoItem
-            label="예정 출발"
-            value={formatDateTime(train.departure.date)}
-          />
-          <InfoItem
-            label="예정 도착"
-            value={formatDelayedArrival(train.arrival.date, train.delay)}
-            valueAccent={train.delay > 0 ? `+${train.delay}분` : undefined}
+            label="운행 시간"
+            value={scheduleSpan}
             subValue={
               train.delay > 0
-                ? `(${formatDateTime(train.arrival.date)})`
+                ? `정시 도착 ${formatDateTime(train.arrival.date)}`
                 : undefined
             }
           />
         </div>
 
-        <div className="min-h-0 flex-1">
-          <ScheduleTab
-            items={scheduleQuery.data ?? []}
-            loading={scheduleQuery.isPending}
-            errorMessage={
-              scheduleQuery.isError
-                ? "시간표를 불러오지 못했습니다."
-                : undefined
-            }
-            currentStation={train.currentStation?.name}
-            trainDelay={train.delay}
-          />
+        <div className="flex min-h-0 flex-1 flex-col">
+          {scheduleItems.length > 0 ? (
+            <div className="mb-1.5 flex items-center justify-between px-0.5 text-[11px] font-medium text-sidebar-foreground/55">
+              <span>정차역 시간표</span>
+              <span className="tabular-nums">총 {scheduleItems.length}개 역</span>
+            </div>
+          ) : null}
+          <div className="min-h-0 flex-1">
+            <ScheduleTab
+              items={scheduleItems}
+              loading={scheduleQuery.isPending}
+              errorMessage={
+                scheduleQuery.isError
+                  ? "시간표를 불러오지 못했습니다."
+                  : undefined
+              }
+              currentStation={currentStationName}
+              currentStationIndex={currentStationIndex}
+              nextStation={resolvedNextStationName}
+              isMovingBetweenStations={isMovingBetweenStations}
+              speedKmh={train.speedKmh}
+              trainDelay={train.delay}
+              onStationSelect={onStationSelect}
+            />
+          </div>
         </div>
       </div>
     </div>
   );
-}
+});
 
-function ScheduleTab(props: {
+const ScheduleTab = memo(function ScheduleTab(props: {
   items: TrainScheduleItem[];
   currentStation?: string;
+  currentStationIndex: number;
+  nextStation?: string;
+  isMovingBetweenStations: boolean;
+  speedKmh: number | null;
   trainDelay: number;
   loading: boolean;
   errorMessage?: string;
+  onStationSelect?: (stationName: string) => void;
 }) {
+  const currentStationRef = useRef<HTMLElement | null>(null);
+  const didAutoScrollRef = useRef(false);
+  const setCurrentStationNode = (node: HTMLElement | null) => {
+    currentStationRef.current = node;
+  };
+
+  useEffect(() => {
+    if (
+      didAutoScrollRef.current ||
+      props.currentStationIndex <= 0 ||
+      !currentStationRef.current
+    ) {
+      return;
+    }
+
+    didAutoScrollRef.current = true;
+    currentStationRef.current.scrollIntoView({
+      block: "center",
+      behavior: "smooth",
+    });
+  }, [props.currentStationIndex, props.items.length]);
+
   if (props.loading) {
     return (
-      <div className="rounded-md bg-sidebar-accent px-3 py-6 text-center text-sm text-sidebar-foreground/65">
-        시간표를 불러오는 중입니다.
+      <div className="space-y-2 py-1">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <div key={index} className="flex items-center gap-3 px-2 py-1.5">
+            <Skeleton className="size-2.5 shrink-0 rounded-full" />
+            <div className="flex-1 space-y-1.5">
+              <Skeleton className="h-3.5 w-24" />
+              <Skeleton className="h-3 w-32" />
+            </div>
+          </div>
+        ))}
       </div>
     );
   }
 
   if (props.errorMessage) {
     return (
-      <div className="rounded-md bg-sidebar-accent px-3 py-6 text-center text-sm text-red-500">
+      <Card className="border-0 bg-sidebar-accent px-3 py-6 text-center text-sm text-red-500 shadow-none">
         {props.errorMessage}
-      </div>
+      </Card>
     );
   }
 
   if (props.items.length === 0) {
     return (
-      <div className="rounded-md bg-sidebar-accent px-3 py-6 text-center text-sm text-sidebar-foreground/65">
+      <Card className="border-0 bg-sidebar-accent px-3 py-6 text-center text-sm text-sidebar-foreground/65 shadow-none">
         시간표 데이터가 없습니다.
-      </div>
+      </Card>
     );
   }
 
-  const currentStationIndex = props.currentStation
-    ? props.items.findIndex(
-      (item) => item.station.name === props.currentStation,
-    )
-    : -1;
-
   return (
-    <div className="h-full max-h-full space-y-1 overflow-y-auto pr-1 scrollbar-hide">
-      {props.items.map((item, index) =>
-        (() => {
+    <ScrollArea className="h-full w-full">
+      <div className="w-full">
+        {props.items.map((item, index) => {
           const effectiveDelay = getEffectiveScheduleDelay(
             item,
             index,
-            currentStationIndex,
+            props.currentStationIndex,
             props.trainDelay,
           );
           const isDelayed = effectiveDelay > 0;
-
-          return (
-            <div
-              key={`${item.id}-${item.arrivalTime}`}
-              className={cn("rounded-md bg-sidebar-accent px-3 py-2 last:rounded-b-none md:last:rounded-b-md", {
-                "border border-sidebar-ring/35 bg-sidebar":
-                  props.currentStation === item.station.name,
-              })}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-semibold text-sidebar-foreground">
-                  {item.station.name}
-                </div>
-                <div
-                  className={cn("text-xs text-sidebar-foreground/60", {
-                    "text-red-500": isDelayed,
-                  })}
-                >
-                  {formatScheduleMeta(
-                    index,
-                    props.items.length,
-                    effectiveDelay,
+          const isCurrentStation = props.currentStation === item.station.name;
+          const isStoppedHere =
+            isCurrentStation && !props.isMovingBetweenStations;
+          const isPassed =
+            props.currentStationIndex >= 0 &&
+            (index < props.currentStationIndex ||
+              (props.isMovingBetweenStations &&
+                index === props.currentStationIndex));
+          const isNext =
+            !isCurrentStation &&
+            ((props.currentStationIndex >= 0 &&
+              index === props.currentStationIndex + 1) ||
+              props.nextStation === item.station.name);
+          const showInTransitAfter =
+            props.isMovingBetweenStations &&
+            index === props.currentStationIndex;
+          const isOrigin = index === 0;
+          const isTerminus = index === props.items.length - 1;
+          const canSelectStation = Boolean(
+            props.onStationSelect && item.station.geometry,
+          );
+          const arrivalLabel = formatScheduleTime(
+            item.arrivalTime,
+            effectiveDelay,
+          );
+          const departureLabel = formatScheduleTime(
+            item.departureTime,
+            effectiveDelay,
+          );
+          const topLineClass =
+            props.currentStationIndex >= 0 &&
+            index === props.currentStationIndex + 1
+              ? "bg-blue-500/60"
+              : "bg-sidebar-foreground/20";
+          const bottomLineClass = isCurrentStation
+            ? "bg-blue-500/60"
+            : "bg-sidebar-foreground/20";
+          const rowClassName = cn(
+            "relative flex h-auto w-full items-stretch justify-start gap-3 rounded-lg px-2 py-0 text-left font-normal transition-colors",
+            canSelectStation && "cursor-pointer hover:bg-sidebar-accent/55",
+            isStoppedHere && "bg-sidebar-accent/80",
+          );
+          const content = (
+            <>
+              <div aria-hidden="true" className="relative w-4 shrink-0">
+                {!isOrigin ? (
+                  <span
+                    className={cn(
+                      "absolute top-0 left-1/2 h-[18px] w-0.5 -translate-x-1/2",
+                      topLineClass,
+                    )}
+                  />
+                ) : null}
+                {!isTerminus ? (
+                  <span
+                    className={cn(
+                      "absolute top-[18px] bottom-0 left-1/2 w-0.5 -translate-x-1/2",
+                      bottomLineClass,
+                    )}
+                  />
+                ) : null}
+                <span
+                  className={cn(
+                    "absolute top-[13px] left-1/2 z-10 size-2.5 -translate-x-1/2 rounded-full border-2",
+                    isStoppedHere
+                      ? "border-blue-500 bg-blue-500 shadow-[0_0_0_3px_rgba(59,130,246,0.22)]"
+                      : isPassed
+                        ? "border-sidebar-foreground/30 bg-sidebar-foreground/30"
+                        : isNext
+                          ? "border-blue-500 bg-sidebar"
+                          : "border-sidebar-foreground/45 bg-sidebar",
                   )}
-                </div>
+                />
               </div>
               <div
                 className={cn(
-                  "mt-1 flex items-center justify-between text-sm text-sidebar-foreground/60",
+                  "min-w-0 flex-1 py-2",
+                  isPassed && "opacity-55 transition-opacity hover:opacity-90",
                 )}
               >
-                <span>
-                  {formatScheduleTime(item.arrivalTime, effectiveDelay)}
-                </span>
-                <ArrowRight className="size-3" />
-                <span>
-                  {formatScheduleTime(item.departureTime, effectiveDelay)}
-                </span>
+                <div className="flex items-center justify-between gap-2 leading-5">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[13px] font-semibold text-sidebar-foreground">
+                      {item.station.name}
+                    </span>
+                    {isStoppedHere ? (
+                      <Badge
+                        variant="secondary"
+                        className="h-4 rounded bg-blue-500/15 px-1.5 py-0 text-[10px] font-semibold text-blue-600 hover:bg-blue-500/15 dark:text-blue-400"
+                      >
+                        정차
+                      </Badge>
+                    ) : isNext ? (
+                      <Badge
+                        variant="secondary"
+                        className="h-4 rounded bg-sidebar-foreground/10 px-1.5 py-0 text-[10px] font-semibold text-sidebar-foreground/75 hover:bg-sidebar-foreground/10"
+                      >
+                        다음
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 text-[11px] font-medium tabular-nums text-sidebar-foreground/55",
+                      isDelayed && "font-semibold text-red-500",
+                    )}
+                  >
+                    {formatScheduleMeta(
+                      index,
+                      props.items.length,
+                      effectiveDelay,
+                    )}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums text-sidebar-foreground/65">
+                  {isOrigin ? (
+                    <span>
+                      <span className="text-sidebar-foreground/45">출발 </span>
+                      <span className="font-medium text-sidebar-foreground/85">
+                        {departureLabel}
+                      </span>
+                    </span>
+                  ) : isTerminus ? (
+                    <span>
+                      <span className="text-sidebar-foreground/45">도착 </span>
+                      <span className="font-medium text-sidebar-foreground/85">
+                        {arrivalLabel}
+                      </span>
+                    </span>
+                  ) : (
+                    <>
+                      <span>{arrivalLabel}</span>
+                      <ArrowRight className="size-3 text-sidebar-foreground/40" />
+                      <span className="font-medium text-sidebar-foreground/85">
+                        {departureLabel}
+                      </span>
+                    </>
+                  )}
+                </div>
               </div>
+            </>
+          );
+
+          const stationRow = canSelectStation ? (
+            <Button
+              ref={isStoppedHere ? setCurrentStationNode : undefined}
+              variant="ghost"
+              className={rowClassName}
+              onClick={() => props.onStationSelect?.(item.station.name)}
+              title={`${item.station.name}역 정보 보기`}
+              type="button"
+            >
+              {content}
+            </Button>
+          ) : (
+            <div
+              ref={isStoppedHere ? setCurrentStationNode : undefined}
+              className={rowClassName}
+            >
+              {content}
             </div>
           );
-        })(),
-      )}
-    </div>
+
+          return (
+            <div key={`${item.id}-${index}`} className="w-full">
+              {stationRow}
+              {showInTransitAfter ? (
+                <div
+                  ref={setCurrentStationNode}
+                  className="relative flex w-full items-stretch gap-3 rounded-lg bg-blue-500/10 px-2"
+                >
+                  <div aria-hidden="true" className="relative w-4 shrink-0">
+                    <span className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 bg-blue-500/60" />
+                    <span className="absolute top-1/2 left-1/2 z-10 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-blue-500 bg-blue-500 shadow-[0_0_0_3px_rgba(59,130,246,0.25)]" />
+                  </div>
+                  <div className="flex min-w-0 flex-1 items-center justify-between gap-2 py-1.5">
+                    <Badge
+                      variant="secondary"
+                      className="h-4.5 rounded bg-blue-500/15 px-1.5 py-0 text-[10px] font-semibold text-blue-600 hover:bg-blue-500/15 dark:text-blue-400"
+                    >
+                      이동 중
+                    </Badge>
+                    {props.speedKmh !== null && props.speedKmh > 0 ? (
+                      <span className="text-[11px] font-semibold tabular-nums text-blue-600/85 dark:text-blue-400/90">
+                        {Math.round(props.speedKmh)} km/h
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </ScrollArea>
   );
-}
+});
 
 function InfoItem(props: {
   label: string;
   value: string;
-  valueAccent?: string;
   subValue?: string;
   className?: string;
 }) {
   return (
-    <div
+    <Card
       className={cn(
-        "w-full rounded-md bg-sidebar-accent px-2 py-1.5 md:p-2",
+        "w-full gap-0 rounded-lg border-0 bg-sidebar-accent px-2.5 py-2 shadow-none",
         props.className,
       )}
     >
-      <div className="text-xs text-sidebar-foreground/60">{props.label}</div>
-      <div className="flex items-center gap-1.5">
-        <span className="text-sm font-semibold text-sidebar-foreground">
+      <div className="w-full min-w-0 text-left">
+        <div className="text-[11px] font-medium text-sidebar-foreground/55">
+          {props.label}
+        </div>
+        <div className="mt-0.5 truncate text-[13px] font-semibold tabular-nums text-sidebar-foreground">
           {props.value}
-        </span>
-        {props.valueAccent ? (
-          <span className="text-xs font-semibold text-red-500">
-            {props.valueAccent}
-          </span>
+        </div>
+        {props.subValue ? (
+          <div className="mt-0.5 text-[11px] tabular-nums text-sidebar-foreground/50">
+            {props.subValue}
+          </div>
         ) : null}
       </div>
-      {props.subValue ? (
-        <div className="text-[12px] text-sidebar-foreground/50">
-          {props.subValue}
-        </div>
-      ) : null}
-    </div>
+    </Card>
   );
 }

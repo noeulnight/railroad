@@ -112,7 +112,7 @@
 body {
   min-height: 100vh;
   color: var(--foreground);
-  background: #0a0a0a;
+  background: var(--sidebar);
   transition:
     background-color 180ms ease,
     color 180ms ease;
@@ -129,6 +129,54 @@ body {
     }
     scrollbar-width: none;
   }
+
+  .scrollbar-modern {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--sidebar-foreground) 22%, transparent) transparent;
+  }
+
+  .scrollbar-modern::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scrollbar-modern::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .scrollbar-modern::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background-color: color-mix(in oklch, var(--sidebar-foreground) 20%, transparent);
+    border: 1px solid transparent;
+    background-clip: content-box;
+  }
+
+  .scrollbar-modern::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklch, var(--sidebar-foreground) 38%, transparent);
+  }
+}
+
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl.maplibregl-ctrl-attrib,
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact,
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  border: 1px solid color-mix(in oklch, var(--border) 75%, transparent);
+  background-color: color-mix(in oklch, var(--card) 92%, transparent);
+  color: var(--card-foreground);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+}
+
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib a {
+  color: var(--card-foreground);
+}
+
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button,
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-button {
+  background-color: transparent;
+}
+
+.dark .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button {
+  filter: invert(1) brightness(0.92);
 }
 
 .dark {

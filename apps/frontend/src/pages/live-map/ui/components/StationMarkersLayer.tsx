@@ -11,10 +11,7 @@ const RING_LAYER_ID = "station-marker-rings";
 const DOT_LAYER_ID = "station-marker-dots";
 const LABEL_LAYER_ID = "station-marker-labels";
 const INTERACTIVE_LAYER_IDS = [LABEL_LAYER_ID, DOT_LAYER_ID, RING_LAYER_ID];
-const BEFORE_TRAIN_LAYER_IDS = [
-  "selected-train-trail-glow",
-  "train-marker-shadows",
-];
+const BEFORE_TRAIN_LAYER_IDS = ["train-marker-shadows"];
 const TRAIN_LAYER_IDS = [
   "train-marker-labels",
   "train-marker-delays",
@@ -201,10 +198,15 @@ export const StationMarkersLayer = memo(function StationMarkersLayer(props: {
     return () => {
       map.off("load", addLayers);
       map.off("styledata", addLayers);
-      for (const layerId of [LABEL_LAYER_ID, DOT_LAYER_ID, RING_LAYER_ID]) {
-        if (map.getLayer(layerId)) map.removeLayer(layerId);
+      try {
+        if (!map.getStyle()) return;
+        for (const layerId of [LABEL_LAYER_ID, DOT_LAYER_ID, RING_LAYER_ID]) {
+          if (map.getLayer(layerId)) map.removeLayer(layerId);
+        }
+        if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
+      } catch {
+        // Map instance may already be disposed during unmount.
       }
-      if (map.getSource(SOURCE_ID)) map.removeSource(SOURCE_ID);
     };
   }, [map]);
 

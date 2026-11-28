@@ -9,6 +9,18 @@ import { TrainDashboardProvider } from '@/entities/train/model/TrainDashboardPro
 import { TrainFilterProvider } from '@/pages/live-map/model/trainFilter'
 import { TrainSelectionProvider } from '@/pages/live-map/model/trainSelection'
 
+try {
+  if (typeof globalThis.devicePixelRatio !== 'number') {
+    Object.defineProperty(globalThis, 'devicePixelRatio', {
+      value: 1,
+      configurable: true,
+      writable: true,
+    })
+  }
+} catch {
+  // Ignore if host environment disallows defining devicePixelRatio.
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryProvider>

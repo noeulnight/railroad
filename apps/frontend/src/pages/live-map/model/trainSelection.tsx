@@ -12,8 +12,9 @@ import { normalizeTrainType } from "@/shared/lib/utils";
 export function TrainSelectionProvider(props: PropsWithChildren) {
   const [manualSelectedTrain, setManualSelectedTrain] =
     useState<Pick<Train, "id" | "type">>();
-  const [isManuallyFollowingTrain, setIsManuallyFollowingTrain] =
-    useState(false);
+  const [followPaused, setFollowPaused] = useState(false);
+  const [isDetailOpen, setIsDetailOpen] = useState(true);
+  const [focusRequestId, setFocusRequestId] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
   const urlTrainSelection = useMemo(() => {
@@ -39,8 +40,7 @@ export function TrainSelectionProvider(props: PropsWithChildren) {
     location.pathname === "/map" && !selectedTrainId
       ? new URLSearchParams(location.search).get("station")?.trim() || undefined
       : undefined;
-  const isFollowingTrain =
-    urlTrainSelection !== undefined ? true : isManuallyFollowingTrain;
+  const isFollowingTrain = Boolean(selectedTrainId) && !followPaused;
 
   const updateTrainSearchParams = useCallback(
     (train?: Pick<Train, "id" | "type">) => {
@@ -72,30 +72,50 @@ export function TrainSelectionProvider(props: PropsWithChildren) {
   const selectTrain = useCallback(
     (train: Pick<Train, "id" | "type">, follow = true) => {
       setManualSelectedTrain(train);
-      setIsManuallyFollowingTrain(follow);
+      setFollowPaused(!follow);
+      setIsDetailOpen(true);
+      if (follow) {
+        setFocusRequestId((current) => current + 1);
+      }
       updateTrainSearchParams(train);
     },
     [updateTrainSearchParams],
   );
 
+  const setFollowingTrain = useCallback((following: boolean) => {
+    setFollowPaused(!following);
+    if (following) {
+      setFocusRequestId((current) => current + 1);
+    }
+  }, []);
+
+  const toggleDetailOpen = useCallback(() => {
+    setIsDetailOpen((current) => !current);
+  }, []);
+
   const clearSelectedTrain = useCallback(() => {
     setManualSelectedTrain(undefined);
-    setIsManuallyFollowingTrain(false);
+    setFollowPaused(false);
+    setIsDetailOpen(true);
     updateTrainSearchParams(undefined);
   }, [updateTrainSearchParams]);
 
   const selectStation = useCallback(
-    (stationName: string) => {
+    (stationName: string, options?: { toggle?: boolean }) => {
       setManualSelectedTrain(undefined);
-      setIsManuallyFollowingTrain(false);
+      setFollowPaused(false);
       const nextParams = new URLSearchParams(location.search);
+      const shouldToggleOff =
+        Boolean(options?.toggle) && selectedStationName === stationName;
 
       nextParams.delete("type");
       nextParams.delete("id");
-      if (selectedStationName === stationName) {
+      if (shouldToggleOff) {
         nextParams.delete("station");
       } else {
         nextParams.set("station", stationName);
+        setIsDetailOpen(true);
+        setFocusRequestId((current) => current + 1);
       }
 
       const search = nextParams.toString();
@@ -107,6 +127,7 @@ export function TrainSelectionProvider(props: PropsWithChildren) {
   );
 
   const clearSelectedStation = useCallback(() => {
+    setIsDetailOpen(true);
     const nextParams = new URLSearchParams(location.search);
     nextParams.delete("station");
     const search = nextParams.toString();
@@ -116,19 +137,40 @@ export function TrainSelectionProvider(props: PropsWithChildren) {
     });
   }, [location.pathname, location.search, navigate]);
 
+  const value = useMemo(
+    () => ({
+      selectedTrainId,
+      selectedTrainType,
+      selectedStationName,
+      isFollowingTrain,
+      isDetailOpen,
+      focusRequestId,
+      selectTrain,
+      setFollowingTrain,
+      setDetailOpen: setIsDetailOpen,
+      toggleDetailOpen,
+      selectStation,
+      clearSelectedTrain,
+      clearSelectedStation,
+    }),
+    [
+      clearSelectedStation,
+      clearSelectedTrain,
+      focusRequestId,
+      isDetailOpen,
+      isFollowingTrain,
+      selectStation,
+      selectTrain,
+      selectedStationName,
+      selectedTrainId,
+      selectedTrainType,
+      setFollowingTrain,
+      toggleDetailOpen,
+    ],
+  );
+
   return (
-    <TrainSelectionContext.Provider
-      value={{
-        selectedTrainId,
-        selectedTrainType,
-        selectedStationName,
-        isFollowingTrain,
-        selectTrain,
-        selectStation,
-        clearSelectedTrain,
-        clearSelectedStation,
-      }}
-    >
+    <TrainSelectionContext.Provider value={value}>
       {props.children}
     </TrainSelectionContext.Provider>
   );

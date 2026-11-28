@@ -10,7 +10,8 @@ export function MapZoomTracker(props: {
   onZoomChange: (zoom: number) => void;
   followPosition?: [number, number];
   focusKey?: string;
-  focusZoom?: number;
+  focusRequestId?: number;
+  minFocusZoom?: number;
   onUserMoveStart?: () => void;
 }) {
   const {
@@ -19,10 +20,12 @@ export function MapZoomTracker(props: {
     onUserMoveStart,
     followPosition,
     focusKey,
-    focusZoom,
+    focusRequestId = 0,
+    minFocusZoom,
   } = props;
   const isMobile = useIsMobile();
   const previousFocusKeyRef = useRef<string | undefined>(undefined);
+  const previousFocusRequestIdRef = useRef<number>(focusRequestId);
   const previousFollowPositionRef = useRef<[number, number] | undefined>(
     undefined,
   );
@@ -49,6 +52,7 @@ export function MapZoomTracker(props: {
   useEffect(() => {
     if (followLongitude === undefined || followLatitude === undefined) {
       previousFocusKeyRef.current = focusKey;
+      previousFocusRequestIdRef.current = focusRequestId;
       previousFollowPositionRef.current = undefined;
       return;
     }
@@ -57,7 +61,9 @@ export function MapZoomTracker(props: {
       followLongitude,
       followLatitude,
     ];
-    const isNewFocus = previousFocusKeyRef.current !== focusKey;
+    const isNewFocus =
+      previousFocusKeyRef.current !== focusKey ||
+      previousFocusRequestIdRef.current !== focusRequestId;
     const previousPosition = previousFollowPositionRef.current;
     const hasPositionChanged =
       !previousPosition ||
@@ -65,10 +71,16 @@ export function MapZoomTracker(props: {
       previousPosition[1] !== followLatitude;
 
     previousFocusKeyRef.current = focusKey;
+    previousFocusRequestIdRef.current = focusRequestId;
     previousFollowPositionRef.current = nextPosition;
 
     if (isNewFocus && focusKey) {
-      const nextZoom = focusZoom ?? map.getZoom();
+      map.resize();
+      const currentZoom = map.getZoom();
+      const nextZoom =
+        minFocusZoom !== undefined
+          ? Math.max(currentZoom, minFocusZoom)
+          : currentZoom;
       map.flyTo({
         center: nextPosition,
         zoom: nextZoom,
@@ -97,8 +109,30 @@ export function MapZoomTracker(props: {
     map,
     isMobile,
     focusKey,
-    focusZoom,
+    focusRequestId,
+    minFocusZoom,
   ]);
+
+  useEffect(() => {
+    if (followLongitude === undefined || followLatitude === undefined) {
+      return;
+    }
+
+    const handleResize = () => {
+      if (map.isMoving()) return;
+      map.easeTo({
+        center: [followLongitude, followLatitude],
+        offset: getFollowOffset(map, isMobile),
+        duration: 220,
+        easing: easeOutCubic,
+      });
+    };
+
+    map.on("resize", handleResize);
+    return () => {
+      map.off("resize", handleResize);
+    };
+  }, [followLatitude, followLongitude, isMobile, map]);
 
   return null;
 }

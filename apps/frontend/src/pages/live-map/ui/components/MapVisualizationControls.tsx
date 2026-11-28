@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -12,6 +12,9 @@ import type { TrainVisualizationMode } from "@/pages/live-map/model/trainVisuali
 import { getTrainVisualizationColor } from "@/pages/live-map/model/trainVisualization";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
+import { ScrollArea } from "@/shared/ui/scroll-area";
+import { Separator } from "@/shared/ui/separator";
 
 const MODES = [
   {
@@ -48,119 +51,98 @@ const SPEED_LEGEND = [
   { label: "180+ km/h", color: "#7c3aed" },
 ];
 
-export function MapVisualizationControls(props: {
-  mode: TrainVisualizationMode;
-  trains: DashboardData["trains"];
-  hasDetailPanel: boolean;
-  onModeChange: (mode: TrainVisualizationMode) => void;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const activeMode = MODES.find((item) => item.id === props.mode) ?? MODES[0];
-  const legend = useMemo(() => {
-    if (props.mode === "delay") return DELAY_LEGEND;
-    if (props.mode === "speed") return SPEED_LEGEND;
+export const MapVisualizationControls = memo(
+  function MapVisualizationControls(props: {
+    mode: TrainVisualizationMode;
+    trains: DashboardData["trains"];
+    onModeChange: (mode: TrainVisualizationMode) => void;
+  }) {
+    const [isOpen, setIsOpen] = useState(false);
+    const activeMode =
+      MODES.find((item) => item.id === props.mode) ?? MODES[0];
+    const legend = useMemo(() => {
+      if (props.mode === "delay") return DELAY_LEGEND;
+      if (props.mode === "speed") return SPEED_LEGEND;
 
-    return Array.from(
-      new Map(
-        props.trains.map((train) => [
-          train.type,
-          {
-            label: train.type,
-            color: getTrainVisualizationColor(train, "type"),
-          },
-        ]),
-      ).values(),
-    );
-  }, [props.mode, props.trains]);
+      return Array.from(
+        new Map(
+          props.trains.map((train) => [
+            train.type,
+            {
+              label: train.type,
+              color: getTrainVisualizationColor(train, "type"),
+            },
+          ]),
+        ).values(),
+      );
+    }, [props.mode, props.trains]);
 
-  useEffect(() => {
-    if (!isOpen) return;
+    return (
+      <Popover open={isOpen} onOpenChange={setIsOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            className="pointer-events-auto h-10 cursor-pointer gap-2 rounded-lg border-border/70 bg-card/90 px-3 text-card-foreground shadow-lg backdrop-blur-md hover:bg-card"
+            variant="outline"
+          >
+            <Layers3 className="size-4" />
+            <span className="hidden text-xs font-semibold sm:inline">
+              {activeMode.label}
+            </span>
+            <ChevronDown
+              className={cn(
+                "size-3.5 transition-transform",
+                isOpen && "rotate-180",
+              )}
+            />
+          </Button>
+        </PopoverTrigger>
 
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsOpen(false);
-    };
-
-    document.addEventListener("pointerdown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen]);
-
-  return (
-    <div
-      ref={containerRef}
-      className={cn(
-        "pointer-events-none absolute top-4 right-4 z-1000 flex flex-col items-end transition-[right]",
-        props.hasDetailPanel && "md:right-[21.75rem]",
-      )}
-    >
-      <Button
-        type="button"
-        aria-expanded={isOpen}
-        aria-haspopup="dialog"
-        className="pointer-events-auto h-10 gap-2 rounded-lg border-border/70 bg-card/90 px-3 text-card-foreground shadow-lg backdrop-blur-md hover:bg-card"
-        onClick={() => setIsOpen((current) => !current)}
-        variant="outline"
-      >
-        <Layers3 className="size-4" />
-        <span className="hidden text-xs font-semibold sm:inline">
-          {activeMode.label}
-        </span>
-        <ChevronDown
-          className={cn("size-3.5 transition-transform", isOpen && "rotate-180")}
-        />
-      </Button>
-
-      {isOpen ? (
-        <div
-          role="dialog"
-          aria-label="지도 표시 기준"
-          className="pointer-events-auto mt-2 w-64 overflow-hidden rounded-xl border border-border/70 bg-card/95 p-1.5 text-card-foreground shadow-xl backdrop-blur-md"
+        <PopoverContent
+          align="end"
+          sideOffset={8}
+          className="z-[1100] w-64 rounded-xl border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl backdrop-blur-md"
         >
           <div className="px-2 pt-1 pb-1.5 text-[11px] font-semibold text-muted-foreground">
             지도 표시 기준
           </div>
 
-          {MODES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={props.mode === item.id}
-              className={cn(
-                "flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-accent",
-                props.mode === item.id && "bg-accent",
-              )}
-              onClick={() => {
-                props.onModeChange(item.id);
-                setIsOpen(false);
-              }}
-            >
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-background text-foreground shadow-sm">
-                <item.icon className="size-4" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-xs font-semibold">{item.label}</span>
-                <span className="block text-[10px] text-muted-foreground">
-                  {item.description}
-                </span>
-              </span>
-              {props.mode === item.id ? (
-                <Check className="size-4 text-primary" />
-              ) : null}
-            </button>
-          ))}
+          <div className="space-y-0.5">
+            {MODES.map((item) => {
+              const isSelected = props.mode === item.id;
+              return (
+                <Button
+                  key={item.id}
+                  type="button"
+                  variant={isSelected ? "secondary" : "ghost"}
+                  aria-pressed={isSelected}
+                  className="h-auto w-full cursor-pointer justify-start gap-3 rounded-lg px-2.5 py-2 text-left shadow-none"
+                  onClick={() => {
+                    props.onModeChange(item.id);
+                    setIsOpen(false);
+                  }}
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-background text-foreground shadow-xs">
+                    <item.icon className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-semibold">
+                      {item.label}
+                    </span>
+                    <span className="block text-[10px] font-normal text-muted-foreground">
+                      {item.description}
+                    </span>
+                  </span>
+                  {isSelected ? <Check className="size-4 text-primary" /> : null}
+                </Button>
+              );
+            })}
+          </div>
 
-          <div className="mx-2 mt-1 border-t border-border/70 pt-2 pb-1">
-            <div className="flex max-h-20 flex-wrap gap-x-3 gap-y-1.5 overflow-y-auto text-[10px] text-muted-foreground">
+          <Separator className="my-1.5 bg-border/70" />
+
+          <ScrollArea className="max-h-20 px-2 pb-1">
+            <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-[10px] text-muted-foreground">
               {legend.map((item) => (
                 <span
                   key={item.label}
@@ -174,9 +156,9 @@ export function MapVisualizationControls(props: {
                 </span>
               ))}
             </div>
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
+          </ScrollArea>
+        </PopoverContent>
+      </Popover>
+    );
+  },
+);

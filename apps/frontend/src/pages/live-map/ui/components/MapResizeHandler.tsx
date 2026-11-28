@@ -14,6 +14,14 @@ export function MapResizeHandler(props: { map: MapInstance }) {
 
       animationFrameId = requestAnimationFrame(() => {
         animationFrameId = undefined;
+        const canvas = props.map.getCanvas();
+        const canvasRect = canvas.getBoundingClientRect();
+        if (
+          Math.round(canvasRect.width) === container.clientWidth &&
+          Math.round(canvasRect.height) === container.clientHeight
+        ) {
+          return;
+        }
         props.map.resize();
       });
     };

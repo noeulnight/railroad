@@ -14,7 +14,8 @@ export const StaticMapLayers = memo(function StaticMapLayers(props: {
   onUserMoveStart?: () => void;
   followPosition?: [number, number];
   focusKey?: string;
-  focusZoom?: number;
+  focusRequestId?: number;
+  minFocusZoom?: number;
 }) {
   const {
     map,
@@ -23,7 +24,8 @@ export const StaticMapLayers = memo(function StaticMapLayers(props: {
     onUserMoveStart,
     followPosition,
     focusKey,
-    focusZoom,
+    focusRequestId,
+    minFocusZoom,
   } = props;
   const appliedThemeRef = useRef(theme);
 
@@ -47,7 +49,8 @@ export const StaticMapLayers = memo(function StaticMapLayers(props: {
         onUserMoveStart={onUserMoveStart}
         followPosition={followPosition}
         focusKey={focusKey}
-        focusZoom={focusZoom}
+        focusRequestId={focusRequestId}
+        minFocusZoom={minFocusZoom}
       />
     </>
   );

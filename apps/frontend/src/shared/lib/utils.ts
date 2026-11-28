@@ -14,7 +14,7 @@ export function cn(...inputs: ClassValue[]) {
 export function formatDateTime(value?: string) {
   if (!value) return "-";
 
-  return format(new Date(value), "HH시 mm분");
+  return format(new Date(value), "HH:mm");
 }
 
 export function formatDelayedArrival(value: string, delayMinutes: number) {
@@ -43,8 +43,8 @@ export function formatScheduleMeta(
   delayMinutes: number,
 ) {
   const stationRole =
-    index === 0 ? "시발역" : index === total - 1 ? "종착역" : undefined;
-  const delayStatus = delayMinutes > 0 ? `지연 ${delayMinutes}분` : "정시";
+    index === 0 ? "시발" : index === total - 1 ? "종착" : undefined;
+  const delayStatus = delayMinutes > 0 ? `+${delayMinutes}분` : "정시";
 
   return stationRole ? `${stationRole} · ${delayStatus}` : delayStatus;
 }
@@ -92,7 +92,10 @@ export function formatDelay(delay: number) {
 }
 
 export function formatTrainSpeed(speedKmh: number | null) {
-  return speedKmh === null ? "속도 계산 중" : `${Math.round(speedKmh)} km/h`;
+  if (speedKmh === null) return "속도 계산 중";
+  if (speedKmh === 0) return "정차";
+
+  return `${Math.round(speedKmh)} km/h`;
 }
 
 export function getScheduleDate(train: Train) {
@@ -104,30 +107,6 @@ export function getScheduleDate(train: Train) {
   })
     .format(date)
     .replaceAll("-", "");
-}
-
-export function formatChartLabel(value: string) {
-  const date = new Date(value);
-
-  return new Intl.DateTimeFormat("ko-KR", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
-}
-
-export function getThemeColor(name: string, fallback: string) {
-  const value = getComputedStyle(document.documentElement)
-    .getPropertyValue(name)
-    .trim();
-
-  return value || fallback;
-}
-
-export function getTrainColor(direction: Direction) {
-  return direction === "UP" ? "#2563eb" : "#dc2626";
 }
 
 export function normalizeTrainType(value?: string | null) {
@@ -193,15 +172,6 @@ export function shouldShowStation(zoom: number, grade?: number) {
   if (zoom >= 10) return grade <= 3;
   if (zoom >= 9) return grade <= 2;
   return grade <= 1;
-}
-
-export function escapeHtml(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 export function easeOutCubic(progress: number) {

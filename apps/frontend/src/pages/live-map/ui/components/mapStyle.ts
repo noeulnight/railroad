@@ -2,6 +2,7 @@ import type { TransformStyleFunction } from "maplibre-gl";
 import { buildExternalUrl } from "@/shared/api/railroadApi";
 
 export const MIN_MAP_ZOOM = 6;
+export const MAX_MAP_ZOOM = 19;
 export const RAILWAY_SOURCE_ID = "openrailwaymap-tiles";
 export const RAILWAY_LAYER_ID = "openrailwaymap-overlay";
 export const MAP_CUSTOM_ATTRIBUTION =
@@ -37,8 +38,8 @@ export const withRailwayOverlay: TransformStyleFunction = (
       type: "raster",
       tiles: [getRailwayTileUrl()],
       tileSize: 256,
-      minzoom: MIN_MAP_ZOOM,
-      maxzoom: 20,
+      minzoom: 0,
+      maxzoom: 18,
     },
   },
   layers: [
