@@ -22,6 +22,10 @@ import { KorailStation, Station } from './interfaces/station.interface';
 import { Direction, KorailTrain } from './interfaces/train.interface';
 import { KorailProxyService } from './korail-proxy.service';
 import { parseKorailDateTime } from './utils/parse-korail-date-time.util';
+import {
+  extractStationNameFromKorailPath,
+  resolveKorailStation,
+} from './utils/resolve-station.util';
 
 @Injectable()
 export class KorailService {
@@ -72,7 +76,22 @@ export class KorailService {
 
     return response.data.features.map((feature) => {
       const { properties, geometry } = feature;
-      const nextStation = properties.next_stn?.split('>').pop()?.trim();
+      const currentStation = this.findStation(
+        properties.now_stn,
+        stationsByName,
+      );
+      const rawNextStation = extractStationNameFromKorailPath(
+        properties.next_stn,
+      );
+      const resolvedNextStation = this.findStation(
+        rawNextStation,
+        stationsByName,
+      );
+      const nextStation =
+        resolvedNextStation?.name &&
+        resolvedNextStation.name !== currentStation?.name
+          ? resolvedNextStation
+          : undefined;
 
       return {
         id: properties.trn_no,
@@ -91,8 +110,8 @@ export class KorailService {
           stations: this.findStation(properties.arv_stn_nm, stationsByName),
           date: parseKorailDateTime(properties.arv_pln_dttm),
         },
-        currentStation: this.findStation(properties.now_stn, stationsByName),
-        nextStation: this.findStation(nextStation, stationsByName),
+        currentStation,
+        nextStation,
         delay: properties.delay || 0,
         speedKmh: null,
       };
@@ -253,20 +272,36 @@ export class KorailService {
   }
 
   private buildStationsByName(stations: Station[]): Map<string, Station> {
-    return new Map(stations.map((station) => [station.name, station]));
+    const stationsByName = new Map<string, Station>();
+
+    for (const station of stations) {
+      const existing = stationsByName.get(station.name);
+      if (!existing) {
+        stationsByName.set(station.name, station);
+        continue;
+      }
+
+      const existingHasGeometry = Boolean(existing.geometry);
+      const nextHasGeometry = Boolean(station.geometry);
+      const existingGrade = existing.grade ?? Number.MAX_SAFE_INTEGER;
+      const nextGrade = station.grade ?? Number.MAX_SAFE_INTEGER;
+
+      if (
+        (!existingHasGeometry && nextHasGeometry) ||
+        (existingHasGeometry === nextHasGeometry && nextGrade < existingGrade)
+      ) {
+        stationsByName.set(station.name, station);
+      }
+    }
+
+    return stationsByName;
   }
 
   private findStation(
     name: string | undefined,
     stationsByName: Map<string, Station>,
   ): Station | undefined {
-    const normalizedName = name?.trim();
-
-    if (!normalizedName) {
-      return undefined;
-    }
-
-    return stationsByName.get(normalizedName);
+    return resolveKorailStation(name, stationsByName);
   }
 
   private mapSchedule(
