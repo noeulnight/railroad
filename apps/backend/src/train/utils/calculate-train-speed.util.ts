@@ -3,6 +3,7 @@ import {
   TRAIN_FALLBACK_MAX_SPEED_KMH,
   TRAIN_SPEED_MAX_TOLERANCE_RATIO,
   TRAIN_SPEED_ROUNDING_FACTOR,
+  TRAIN_SPEED_STEP_JUMP_RATIO,
 } from '../constants/train.constants';
 import type { TrainGeometry } from '../interfaces/train.interface';
 import type { TrainPositionSample } from '../types/train-runtime.type';
@@ -34,6 +35,26 @@ export function calculateTrainDistanceKm(
     2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
 
   return TRAIN_EARTH_RADIUS_KM * angularDistance;
+}
+
+export function isPlausibleTrainStep(
+  previous: TrainGeometry,
+  current: TrainGeometry,
+  elapsedMilliseconds: number,
+  maximumSpeedKmh = TRAIN_FALLBACK_MAX_SPEED_KMH,
+): boolean {
+  if (elapsedMilliseconds <= 0) {
+    return false;
+  }
+
+  const distanceKilometers = calculateTrainDistanceKm(previous, current);
+  const elapsedHours = elapsedMilliseconds / (60 * 60 * 1_000);
+  const speedKmh = distanceKilometers / elapsedHours;
+
+  return (
+    Number.isFinite(speedKmh) &&
+    speedKmh <= maximumSpeedKmh * TRAIN_SPEED_STEP_JUMP_RATIO
+  );
 }
 
 export function calculateTrainSpeedKmh(

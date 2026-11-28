@@ -15,6 +15,7 @@ import {
   calculateTrainSpeedKmh,
   calculateWindowedTrainSpeedKmh,
   hasSameTrainPosition,
+  isPlausibleTrainStep,
 } from '../utils/calculate-train-speed.util';
 import { TrainStreamBroadcasterService } from './train-stream-broadcaster.service';
 import type {
@@ -295,68 +296,72 @@ export class TrainPollingService implements OnModuleInit, OnModuleDestroy {
       ? { geometry: previousSample.geometry, observedAt: history.lastSeenAt }
       : previousSample;
 
-    const latestSpeedKmh = calculateTrainSpeedKmh(
+    const minTimestamp = observedAt - TRAIN_SPEED_SAMPLE_MAX_AGE_MS;
+    const baseSamples = wasStopped
+      ? [effectivePreviousSample]
+      : history.samples.filter((sample) => sample.observedAt >= minTimestamp);
+    const candidateSamples = [...baseSamples, currentSample].slice(
+      -TRAIN_SPEED_WINDOW_SIZE,
+    );
+
+    const stepPlausible = isPlausibleTrainStep(
       effectivePreviousSample.geometry,
       currentSample.geometry,
       observedAt - effectivePreviousSample.observedAt,
       maximumSpeedKmh,
     );
+    const windowedSpeedKmh = stepPlausible
+      ? calculateWindowedTrainSpeedKmh(candidateSamples, maximumSpeedKmh)
+      : null;
 
-    if (latestSpeedKmh === null) {
-      const pendingJump = history.pendingJumpSample;
-      if (
-        pendingJump &&
-        !hasSameTrainPosition(pendingJump.geometry, currentSample.geometry)
-      ) {
-        const recoveredSpeedKmh = calculateTrainSpeedKmh(
-          pendingJump.geometry,
-          currentSample.geometry,
-          observedAt - pendingJump.observedAt,
-          maximumSpeedKmh,
-        );
-
-        if (recoveredSpeedKmh !== null) {
-          this.positionSamples.set(train.id, {
-            samples: [pendingJump, currentSample],
-            lastSeenAt: observedAt,
-            speedKmh: recoveredSpeedKmh,
-          });
-
-          return { ...train, speedKmh: recoveredSpeedKmh };
-        }
-      }
-
+    if (windowedSpeedKmh !== null) {
       this.positionSamples.set(train.id, {
-        ...history,
+        samples: candidateSamples,
         lastSeenAt: observedAt,
-        pendingJumpSample: pendingJump
-          ? hasSameTrainPosition(pendingJump.geometry, currentSample.geometry)
-            ? pendingJump
-            : currentSample
-          : currentSample,
+        speedKmh: windowedSpeedKmh,
       });
 
-      return { ...train, speedKmh: null };
+      return { ...train, speedKmh: windowedSpeedKmh };
     }
 
-    const minTimestamp = observedAt - TRAIN_SPEED_SAMPLE_MAX_AGE_MS;
-    const baseSamples = wasStopped
-      ? [effectivePreviousSample]
-      : history.samples.filter((sample) => sample.observedAt >= minTimestamp);
-    const nextSamples = [...baseSamples, currentSample].slice(
-      -TRAIN_SPEED_WINDOW_SIZE,
-    );
-    const windowedSpeedKmh =
-      calculateWindowedTrainSpeedKmh(nextSamples, maximumSpeedKmh) ??
-      latestSpeedKmh;
+    const pendingJump = history.pendingJumpSample;
+    if (
+      pendingJump &&
+      !hasSameTrainPosition(pendingJump.geometry, currentSample.geometry)
+    ) {
+      const recoveredSpeedKmh = calculateTrainSpeedKmh(
+        pendingJump.geometry,
+        currentSample.geometry,
+        observedAt - pendingJump.observedAt,
+        maximumSpeedKmh,
+      );
+
+      if (recoveredSpeedKmh !== null) {
+        this.positionSamples.set(train.id, {
+          samples: [pendingJump, currentSample],
+          lastSeenAt: observedAt,
+          speedKmh: recoveredSpeedKmh,
+        });
+
+        return { ...train, speedKmh: recoveredSpeedKmh };
+      }
+    }
+
+    const fallbackSpeedKmh =
+      !pendingJump && history.speedKmh !== null ? history.speedKmh : null;
 
     this.positionSamples.set(train.id, {
-      samples: nextSamples,
+      ...history,
       lastSeenAt: observedAt,
-      speedKmh: windowedSpeedKmh,
+      speedKmh: fallbackSpeedKmh,
+      pendingJumpSample: pendingJump
+        ? hasSameTrainPosition(pendingJump.geometry, currentSample.geometry)
+          ? pendingJump
+          : currentSample
+        : currentSample,
     });
 
-    return { ...train, speedKmh: windowedSpeedKmh };
+    return { ...train, speedKmh: fallbackSpeedKmh };
   }
 
   private getMaximumSpeedKmh(type: string): number {

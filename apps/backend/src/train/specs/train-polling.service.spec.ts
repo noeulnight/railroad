@@ -384,6 +384,46 @@ describe('TrainPollingService', () => {
     ).toBeCloseTo(90, 0);
   });
 
+  it('absorbs a 5s quantization burst without flashing null when the cumulative window is valid', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-03-09T00:00:00.000Z'));
+    // ITX-마음 max speed = 150 km/h
+    const t0 = createTrain({ type: 'ITX-마음' });
+    // t=10s: moved ~0.33 km in 10s = ~119 km/h
+    const t10 = createTrain({
+      type: 'ITX-마음',
+      geometry: {
+        ...t0.geometry,
+        latitude: t0.geometry.latitude + 0.00297,
+      },
+    });
+    // t=15s: 5s poll catches 0.25 km = 180 km/h single step (> 150*1.1=165),
+    // but 15s window is 0.58 km / 15s = ~139 km/h (valid!)
+    const t15 = createTrain({
+      type: 'ITX-마음',
+      geometry: {
+        ...t10.geometry,
+        latitude: t10.geometry.latitude + 0.00225,
+      },
+    });
+
+    korailService.getTrains
+      .mockResolvedValueOnce([t0])
+      .mockResolvedValueOnce([t0])
+      .mockResolvedValueOnce([t10])
+      .mockResolvedValueOnce([t15]);
+
+    service.start();
+    await flushPromises();
+    for (let i = 0; i < 3; i += 1) {
+      jest.advanceTimersByTime(TRAIN_POLL_INTERVAL_MS);
+      await flushPromises();
+    }
+
+    const result = broadcaster.publishPollResult.mock.calls.at(-1)?.[0];
+    expect(result?.batch.trains[0].speedKmh).toBeCloseTo(139, 0);
+  });
+
   it('recovers immediately after a tunnel jump once normal movement resumes', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-03-09T00:00:00.000Z'));
