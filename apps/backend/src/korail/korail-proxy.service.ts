@@ -34,13 +34,12 @@ export class KorailProxyService implements OnModuleDestroy {
   private readonly webshareApiKey?: string;
   private readonly webshareMode: WebshareProxyMode;
   private readonly websharePageSize: number;
-  private readonly webshareRefreshMs: number;
   private readonly webshareCountryCodeIn?: string;
   private readonly staticProxyUrl?: string;
 
   private pool: ProxyPoolEntry[] = [];
   private nextIndex = 0;
-  private lastLoadedAt = 0;
+  private poolGeneration = 0;
   private refreshPromise?: Promise<void>;
 
   constructor(
@@ -55,9 +54,6 @@ export class KorailProxyService implements OnModuleDestroy {
       'direct';
     this.websharePageSize =
       this.configService.get<number>('korail.webshare.pageSize') ?? 100;
-    this.webshareRefreshMs =
-      this.configService.get<number>('korail.webshare.refreshMs') ??
-      30 * 60 * 1_000;
     this.webshareCountryCodeIn = this.configService.get<string>(
       'korail.webshare.countryCodeIn',
     );
@@ -65,11 +61,10 @@ export class KorailProxyService implements OnModuleDestroy {
 
     if (this.webshareApiKey) {
       this.logger.log(
-        `Webshare rotating proxy enabled (mode=${this.webshareMode}, refresh=${Math.round(this.webshareRefreshMs / 1000)}s)`,
+        `Webshare rotating proxy enabled (mode=${this.webshareMode}, refresh=authentication-failure)`,
       );
     } else if (this.staticProxyUrl) {
       this.pool = [this.createStaticEntry(this.staticProxyUrl)];
-      this.lastLoadedAt = Date.now();
       this.logger.log(
         `Configured static Korail outbound proxy (${this.pool[0].label})`,
       );
@@ -115,6 +110,7 @@ export class KorailProxyService implements OnModuleDestroy {
 
     return {
       id: entry.id,
+      generation: this.poolGeneration,
       label: entry.label,
       axiosConfig: {
         proxy: false,
@@ -142,18 +138,24 @@ export class KorailProxyService implements OnModuleDestroy {
     entry.cooldownUntil = 0;
   }
 
+  public async refreshAfterAuthenticationFailure(
+    lease: ProxyLease,
+  ): Promise<boolean> {
+    if (!this.webshareApiKey) return false;
+
+    if (lease.generation === this.poolGeneration) {
+      await this.refreshPool();
+    }
+    return lease.generation !== this.poolGeneration;
+  }
+
   private async ensurePoolLoaded(): Promise<void> {
-    if (!this.webshareApiKey) {
-      return;
-    }
+    if (!this.webshareApiKey || this.pool.length > 0) return;
 
-    const now = Date.now();
-    const isFresh =
-      this.pool.length > 0 && now - this.lastLoadedAt < this.webshareRefreshMs;
-    if (isFresh) {
-      return;
-    }
+    await this.refreshPool();
+  }
 
+  private async refreshPool(): Promise<void> {
     if (!this.refreshPromise) {
       this.refreshPromise = this.refreshWebsharePool().finally(() => {
         this.refreshPromise = undefined;
@@ -177,7 +179,7 @@ export class KorailProxyService implements OnModuleDestroy {
 
       this.pool = nextEntries;
       this.nextIndex = this.nextIndex % nextEntries.length;
-      this.lastLoadedAt = Date.now();
+      this.poolGeneration += 1;
 
       for (const oldEntry of previousPool) {
         if (!retainedAgents.has(oldEntry.agent)) {
@@ -206,7 +208,6 @@ export class KorailProxyService implements OnModuleDestroy {
 
       if (this.staticProxyUrl) {
         this.pool = [this.createStaticEntry(this.staticProxyUrl)];
-        this.lastLoadedAt = Date.now();
         this.logger.warn(
           `Failed to load Webshare proxy list (${detail}); falling back to static KORAIL_PROXY_URL`,
         );

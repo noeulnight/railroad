@@ -15,7 +15,11 @@ describe('KorailService', () => {
   let korailProxyService: jest.Mocked<
     Pick<
       KorailProxyService,
-      'getMaxAttempts' | 'acquireLease' | 'reportFailure' | 'reportSuccess'
+      | 'getMaxAttempts'
+      | 'acquireLease'
+      | 'reportFailure'
+      | 'reportSuccess'
+      | 'refreshAfterAuthenticationFailure'
     >
   >;
   let service: KorailService;
@@ -36,6 +40,7 @@ describe('KorailService', () => {
       acquireLease: jest.fn().mockResolvedValue(undefined),
       reportFailure: jest.fn(),
       reportSuccess: jest.fn(),
+      refreshAfterAuthenticationFailure: jest.fn().mockResolvedValue(false),
     };
     service = new KorailService(
       httpService as unknown as HttpService,
@@ -101,6 +106,67 @@ describe('KorailService', () => {
     expect(stations).toHaveLength(1);
     expect(korailProxyService.reportFailure).toHaveBeenCalledWith('p1');
     expect(korailProxyService.reportSuccess).toHaveBeenCalledWith('p2');
+    expect(httpService.get).toHaveBeenCalledTimes(2);
+    expect(
+      korailProxyService.refreshAfterAuthenticationFailure,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('refreshes expired proxy authentication and retries a single-proxy pool with the same proxy id', async () => {
+    cacheManager.get.mockResolvedValue(undefined);
+    const original = createLease('p1', '192.0.2.1:8001');
+    const updated = { ...createLease('p1', '192.0.2.1:8001'), generation: 2 };
+    korailProxyService.acquireLease
+      .mockResolvedValueOnce(original)
+      .mockImplementationOnce((excludedIds) => {
+        expect(excludedIds?.has('p1')).toBe(false);
+        return Promise.resolve(updated);
+      });
+    korailProxyService.refreshAfterAuthenticationFailure.mockResolvedValue(
+      true,
+    );
+    const authenticationError = new AxiosError(
+      'Proxy Authentication Required',
+      AxiosError.ERR_BAD_REQUEST,
+      undefined,
+      undefined,
+      { status: 407 } as AxiosResponse,
+    );
+    httpService.get
+      .mockReturnValueOnce(throwError(() => authenticationError))
+      .mockReturnValueOnce(of({ data: { features: [] } } as AxiosResponse));
+
+    await expect(service.getStations()).resolves.toEqual([]);
+    expect(
+      korailProxyService.refreshAfterAuthenticationFailure,
+    ).toHaveBeenCalledWith(original);
+    expect(httpService.get).toHaveBeenCalledTimes(2);
+    expect(httpService.get.mock.calls[1][1]).toBe(updated.axiosConfig);
+  });
+
+  it('refreshes at most once per request when proxy authentication keeps failing', async () => {
+    cacheManager.get.mockResolvedValue(undefined);
+    korailProxyService.acquireLease.mockResolvedValue(
+      createLease('p1', '192.0.2.1:8001'),
+    );
+    korailProxyService.refreshAfterAuthenticationFailure.mockResolvedValue(
+      true,
+    );
+    const authenticationError = new AxiosError(
+      'Proxy Authentication Required',
+      AxiosError.ERR_BAD_REQUEST,
+      undefined,
+      undefined,
+      { status: 407 } as AxiosResponse,
+    );
+    httpService.get.mockReturnValue(throwError(() => authenticationError));
+
+    await expect(service.getStations()).rejects.toBeInstanceOf(
+      KorailUpstreamException,
+    );
+    expect(
+      korailProxyService.refreshAfterAuthenticationFailure,
+    ).toHaveBeenCalledTimes(1);
     expect(httpService.get).toHaveBeenCalledTimes(2);
   });
 
@@ -177,6 +243,7 @@ function createLease(id: string, label: string): ProxyLease {
 
   return {
     id,
+    generation: 1,
     label,
     axiosConfig: {
       proxy: false,

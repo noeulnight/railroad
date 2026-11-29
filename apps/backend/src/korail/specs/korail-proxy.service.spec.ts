@@ -2,7 +2,7 @@ import type { HttpService } from '@nestjs/axios';
 import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { AxiosResponse } from 'axios';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { KorailUpstreamException } from '../exceptions/korail-upstream.exception';
 import { KorailProxyService } from '../korail-proxy.service';
 
@@ -104,7 +104,6 @@ describe('KorailProxyService', () => {
       'korail.webshare.apiKey': 'ws-secret-key',
       'korail.webshare.mode': 'direct',
       'korail.webshare.pageSize': 2,
-      'korail.webshare.refreshMs': 60_000,
     });
 
     const first = await service.acquireLease();
@@ -184,7 +183,7 @@ describe('KorailProxyService', () => {
     service.onModuleDestroy();
   });
 
-  it('keeps cached proxies when a periodic refresh fails', async () => {
+  it('keeps using the loaded list regardless of elapsed time', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-11-28T00:00:00.000Z'));
 
@@ -205,17 +204,81 @@ describe('KorailProxyService', () => {
 
     const service = createService({
       'korail.webshare.apiKey': 'ws-key',
-      'korail.webshare.refreshMs': 60_000,
     });
 
     const initial = await service.acquireLease();
     expect(initial?.id).toBe('p1');
 
-    jest.advanceTimersByTime(60_000);
-    const afterFailedRefresh = await service.acquireLease();
-    expect(afterFailedRefresh?.id).toBe('p1');
+    jest.advanceTimersByTime(24 * 60 * 60 * 1_000);
+    const afterTimeElapsed = await service.acquireLease();
+    expect(afterTimeElapsed?.id).toBe('p1');
+    expect(httpService.get).toHaveBeenCalledTimes(1);
+
+    // An authentication failure still attempts a refresh and keeps the old list on failure.
+    await expect(
+      service.refreshAfterAuthenticationFailure(initial!),
+    ).resolves.toBe(false);
+    expect((await service.acquireLease())?.id).toBe('p1');
     expect(httpService.get).toHaveBeenCalledTimes(2);
 
+    service.onModuleDestroy();
+  });
+
+  it('shares an authentication refresh and ignores failures from an older pool generation', async () => {
+    const response = (password: string) =>
+      ({
+        data: {
+          count: 1,
+          next: null,
+          results: [
+            {
+              id: 'p1',
+              proxy_address: '192.0.2.1',
+              port: 8001,
+              username: 'user',
+              password,
+              valid: true,
+            },
+          ],
+        },
+      }) as AxiosResponse;
+    const refresh = new Subject<AxiosResponse>();
+    httpService.get
+      .mockReturnValueOnce(of(response('old')))
+      .mockReturnValueOnce(refresh);
+    const service = createService({ 'korail.webshare.apiKey': 'ws-key' });
+    const original = (await service.acquireLease())!;
+    const firstRefresh = service.refreshAfterAuthenticationFailure(original);
+    const secondRefresh = service.refreshAfterAuthenticationFailure(original);
+    expect(httpService.get).toHaveBeenCalledTimes(2);
+    refresh.next(response('new'));
+    refresh.complete();
+    await expect(Promise.all([firstRefresh, secondRefresh])).resolves.toEqual([
+      true,
+      true,
+    ]);
+    const updated = (await service.acquireLease())!;
+    expect(updated.id).toBe(original.id);
+    expect(updated.generation).toBeGreaterThan(original.generation);
+    expect(updated.axiosConfig.httpsAgent).not.toBe(
+      original.axiosConfig.httpsAgent,
+    );
+    await expect(
+      service.refreshAfterAuthenticationFailure(original),
+    ).resolves.toBe(true);
+    expect(httpService.get).toHaveBeenCalledTimes(2);
+    service.onModuleDestroy();
+  });
+
+  it('does not attempt Webshare refresh for a static proxy', async () => {
+    const service = createService({
+      'korail.proxyUrl': 'http://192.0.2.1:8001',
+    });
+    const lease = (await service.acquireLease())!;
+    await expect(
+      service.refreshAfterAuthenticationFailure(lease),
+    ).resolves.toBe(false);
+    expect(httpService.get).not.toHaveBeenCalled();
     service.onModuleDestroy();
   });
 

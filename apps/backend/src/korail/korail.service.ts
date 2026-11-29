@@ -209,6 +209,7 @@ export class KorailService {
   ): Promise<T> {
     const maxAttempts = await this.korailProxyService.getMaxAttempts();
     const triedProxyIds = new Set<string>();
+    let hasRefreshedAuthentication = false;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       const lease = await this.korailProxyService.acquireLease(triedProxyIds);
@@ -246,6 +247,24 @@ export class KorailService {
             `Korail upstream ${label} failed${proxyContext}${retryContext}`,
             error instanceof Error ? error.stack : String(error),
           );
+        }
+
+        if (
+          lease &&
+          !hasRefreshedAuthentication &&
+          isAxiosError(error) &&
+          error.response?.status === 407
+        ) {
+          hasRefreshedAuthentication = true;
+          const refreshed =
+            await this.korailProxyService.refreshAfterAuthenticationFailure(
+              lease,
+            );
+          if (refreshed) {
+            triedProxyIds.clear();
+            // A single-proxy pool must also retry after its credentials change.
+            attempt -= 1;
+          }
         }
       }
     }

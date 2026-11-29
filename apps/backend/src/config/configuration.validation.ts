@@ -26,9 +26,5 @@ export const configurationValidationSchema = Joi.object({
     .valid('direct', 'backbone')
     .default('direct'),
   WEBSHARE_PROXY_PAGE_SIZE: Joi.number().integer().min(1).max(100).default(100),
-  WEBSHARE_PROXY_REFRESH_MS: Joi.number()
-    .integer()
-    .min(60_000)
-    .default(30 * 60 * 1_000),
   WEBSHARE_PROXY_COUNTRY_CODE_IN: Joi.string().allow('').optional(),
 });

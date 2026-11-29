@@ -20,6 +20,7 @@ export interface WebshareProxyListResponse {
 
 export interface ProxyLease {
   id: string;
+  generation: number;
   label: string;
   axiosConfig: {
     proxy: false;

@@ -3,7 +3,6 @@ import { registerAs } from '@nestjs/config';
 const DEFAULT_KORAIL_HTTP_TIMEOUT_MS = 10_000;
 const DEFAULT_WEBSHARE_PROXY_MODE = 'direct';
 const DEFAULT_WEBSHARE_PROXY_PAGE_SIZE = 100;
-const DEFAULT_WEBSHARE_PROXY_REFRESH_MS = 30 * 60 * 1_000;
 
 export type WebshareProxyMode = 'direct' | 'backbone';
 
@@ -27,10 +26,6 @@ export const korailConfig = registerAs('korail', () => {
       pageSize: Number(
         process.env.WEBSHARE_PROXY_PAGE_SIZE ??
           DEFAULT_WEBSHARE_PROXY_PAGE_SIZE,
-      ),
-      refreshMs: Number(
-        process.env.WEBSHARE_PROXY_REFRESH_MS ??
-          DEFAULT_WEBSHARE_PROXY_REFRESH_MS,
       ),
       countryCodeIn: rawCountryCodeIn || undefined,
     },
