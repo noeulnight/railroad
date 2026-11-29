@@ -105,7 +105,7 @@ export function TrainSidebar() {
               {theme === "dark" ? "라이트 모드" : "다크 모드"}
             </TooltipContent>
           </Tooltip>
-          <span className="block truncate px-10 text-center font-space-grotesk text-lg font-semibold text-sidebar-foreground group-data-[collapsible=icon]:hidden">
+          <span className="block truncate px-10 text-center font-sans text-lg font-semibold text-sidebar-foreground group-data-[collapsible=icon]:hidden">
             RAILROAD
           </span>
           <Tooltip>

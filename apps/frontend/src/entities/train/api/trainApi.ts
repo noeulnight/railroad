@@ -2,7 +2,7 @@ import { apiClient, buildExternalUrl } from "@/shared/api/railroadApi";
 import type { TrainScheduleItem } from "@/entities/train/model/types";
 
 export function getTrainEventsUrl() {
-  return buildExternalUrl("/api/train/events");
+  return buildExternalUrl("/api/train/events/compact");
 }
 
 export async function getTrainSchedule(

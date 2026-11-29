@@ -8,6 +8,7 @@ import {
 } from './dto/train-schedule.dto';
 import { TrainStreamBroadcasterService } from './runtime/train-stream-broadcaster.service';
 import { TrainService } from './train.service';
+import { compactTrainStream } from './utils/compact-train-stream.util';
 
 @Controller('train')
 export class TrainController {
@@ -32,5 +33,10 @@ export class TrainController {
   @Sse('events')
   public trainEvents(@Req() request: Request): Observable<MessageEvent> {
     return this.broadcaster.createEventsStream(request);
+  }
+
+  @Sse('events/compact')
+  public compactTrainEvents(@Req() request: Request): Observable<MessageEvent> {
+    return compactTrainStream(this.broadcaster.createEventsStream(request));
   }
 }

@@ -63,6 +63,18 @@ export type TrainRemovedEventData = {
   polledAt: string;
 };
 
+export type TrainPatchEventData = {
+  id: string;
+  changes: Partial<Omit<Train, "id">>;
+  unset?: Array<Exclude<keyof Train, "id">>;
+  polledAt: string;
+};
+
+export type TrainStreamDelta =
+  | { type: "created" | "updated"; data: TrainCreatedEventData }
+  | { type: "removed"; data: TrainRemovedEventData }
+  | { type: "patched"; data: TrainPatchEventData };
+
 export type DashboardData = {
   connectionState: "connecting" | "live" | "reconnecting";
   errorMessage?: string;

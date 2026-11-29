@@ -144,25 +144,25 @@ export function getTrainImageSrc(type: string) {
 
   switch (normalized) {
     case "srt":
-      return "/srt.png";
+      return "/srt.webp";
     case "ktx산천":
     case "ktx":
-      return "/ktx-sanchun.png";
+      return "/ktx-sanchun.webp";
     case "ktx이음":
     case "ktx청룡":
     case "청룡":
-      return "/ktx-chungryong.png";
+      return "/ktx-chungryong.webp";
     case "무궁화":
     case "누리로":
     case "새마을":
-      return "/mugungwha.png";
+      return "/mugungwha.webp";
     case "itx":
     case "itx새마을":
     case "itx마음":
     case "itx청춘":
-      return "/itx.png";
+      return "/itx.webp";
     default:
-      return "/mugungwha.png";
+      return "/mugungwha.webp";
   }
 }
 
