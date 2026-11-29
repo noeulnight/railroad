@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500&display=swap");
 @import "tailwindcss";
 
 @custom-variant dark (&:is(.dark *));
@@ -69,6 +70,10 @@
   --chart-3: #60a5fa;
   --chart-4: #2dd4bf;
   --chart-5: #fb923c;
+}
+
+@theme {
+  --font-space-grotesk: "Space Grotesk", sans-serif;
 }
 
 @theme inline {
