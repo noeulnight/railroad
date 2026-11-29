@@ -53,16 +53,19 @@ function connect() {
   let trains = {};
   let snapshots = 0;
   let resets = 0;
+  let connectionState;
   dispose = subscribeTrainEvents('/api/train/events/compact', {
-    onConnecting() {}, onOpen() {}, onError() {},
+    onConnecting() { connectionState = 'connecting'; }, onOpen() {},
+    onError() { connectionState = 'reconnecting'; },
     onReset() { resets += 1; },
     onSnapshot(data) {
       snapshots += 1;
+      connectionState = 'live';
       trains = Object.fromEntries(data.trains.map(train => [train.id, train]));
     },
     onDelta(delta) { trains = applyTrainDeltas(trains, [delta]); },
   });
-  return { state: () => trains, snapshots: () => snapshots, resets: () => resets };
+  return { state: () => trains, snapshots: () => snapshots, resets: () => resets, connectionState: () => connectionState };
 }
 
 test('preserves unchanged fields, zero and null, and removes optional fields in order', () => {
@@ -94,28 +97,37 @@ test('pauses hidden tabs and replaces stale state with a fresh snapshot on retur
   document.setVisibility('visible');
   assert.equal(FakeEventSource.instances.length, 2);
   const second = FakeEventSource.instances[1];
+  assert.equal(client.connectionState(), 'connecting');
+  assert.equal(client.state()['1'].speedKmh, 20);
   second.emit('patched', { id: '1', changes: { speedKmh: 888 } });
   assert.equal(client.state()['1'].speedKmh, 20);
   second.emit('snapshot', { trains: [{ id: '2', speedKmh: 30 }], polledAt: 'c' });
   second.emit('patched', { id: '2', changes: { speedKmh: 40 }, polledAt: 'd' });
   assert.deepEqual(client.state(), { '2': { id: '2', speedKmh: 40 } });
   assert.equal(client.snapshots(), 2);
+  assert.equal(client.connectionState(), 'live');
 });
 
 test('waits for a new snapshot after an automatic EventSource reconnect', () => {
   const client = connect();
   const source = FakeEventSource.instances[0];
+  source.emit('open');
+  assert.equal(client.connectionState(), 'connecting');
   source.emit('patched', { id: '1', changes: { delay: 99 } });
   assert.deepEqual(client.state(), {});
   source.emit('snapshot', { trains: [{ id: '1', delay: 1 }] });
   source.emit('error');
+  assert.equal(client.connectionState(), 'reconnecting');
+  assert.equal(client.state()['1'].delay, 1);
   source.emit('open');
+  assert.equal(client.connectionState(), 'reconnecting');
   source.emit('patched', { id: '1', changes: { delay: 99 } });
   assert.equal(client.state()['1'].delay, 1);
   source.emit('snapshot', { trains: [{ id: '1', delay: 2 }] });
   source.emit('patched', { id: '1', changes: { delay: 3 } });
   assert.equal(client.state()['1'].delay, 3);
   assert.equal(client.resets(), 1);
+  assert.equal(client.connectionState(), 'live');
 });
 
 test('does not connect while initially hidden or after disposal', () => {

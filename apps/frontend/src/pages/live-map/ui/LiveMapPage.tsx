@@ -24,6 +24,7 @@ import {
   withRailwayOverlay,
 } from "@/pages/live-map/ui/components/mapStyle";
 import { TrainMarkersLayer } from "@/pages/live-map/ui/components/TrainMarkersLayer";
+import { TrainLoadingState } from "@/pages/live-map/ui/components/TrainLoadingState";
 import { normalizeTrainType } from "@/shared/lib/utils";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
@@ -205,13 +206,10 @@ export function LiveMapPage() {
     };
   }, []);
 
-  const statusBannerMessage =
-    data.connectionState === "reconnecting"
-      ? (data.errorMessage ?? "실시간 연결을 재시도 중입니다...")
-      : data.stationError;
+  const statusBannerMessage = data.stationError;
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    <div className="relative h-full w-full overflow-hidden" aria-busy={data.connectionState !== "live"}>
       {statusBannerMessage ? (
         <div
           role="status"
@@ -293,6 +291,7 @@ export function LiveMapPage() {
           />
         </>
       ) : null}
+      <TrainLoadingState loading={data.connectionState !== "live"} />
     </div>
   );
 }
