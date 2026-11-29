@@ -8,6 +8,7 @@ import type { DashboardData, Train } from "@/entities/train/model/types";
 import type { TrainVisualizationMode } from "@/pages/live-map/model/trainVisualization";
 import { getTrainVisualizationColor } from "@/pages/live-map/model/trainVisualization";
 import { easeOutCubic } from "@/shared/lib/utils";
+import { getTrainLabelLayout, TRAIN_LABEL_HEIGHT } from "@/pages/live-map/model/trainLabelLayout";
 
 const SOURCE_ID = "train-markers";
 const SHADOW_LAYER_ID = "train-marker-shadows";
@@ -37,6 +38,7 @@ type TrainMarkerProperties = {
   selected: number;
   delayed: number;
   labelImageId: string;
+  labelOffset: [number, number];
 };
 
 type TrainMarkerData = {
@@ -187,7 +189,9 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
           layout: {
             "icon-image": ["get", "labelImageId"],
             "icon-anchor": "left",
-            "icon-offset": [14, 0],
+            "icon-offset": ["get", "labelOffset"],
+            "icon-rotation-alignment": "viewport",
+            "icon-pitch-alignment": "viewport",
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
           },
@@ -269,6 +273,7 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
           selected: train.id === selectedTrainId ? 1 : 0,
           delayed: train.delay > 0 ? 1 : 0,
           labelImageId,
+          labelOffset: [14, 0],
         } satisfies TrainMarkerProperties,
       };
     });
@@ -301,7 +306,9 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
         Math.abs(entry.bearingDelta) > 0.1,
     );
 
+    let currentProgress = hasMovement ? 0 : 1;
     const updateSource = (progress: number) => {
+      currentProgress = progress;
       const easedProgress = easeOutCubic(progress);
       const positions = new Map<string, [number, number]>();
       const bearings = new Map<string, number>();
@@ -337,17 +344,29 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
 
       displayedPositionsRef.current = positions;
       displayedBearingsRef.current = bearings;
+      const zoom = map.getZoom();
+      const labelLayout = getTrainLabelLayout(features.map((feature) => ({
+        id: feature.id,
+        ...map.project(feature.geometry.coordinates),
+        radius: feature.properties.selected ? 13 : zoom >= 7.5 ? 12 : 8,
+      })));
+      for (const feature of features) {
+        const label = labelLayout.get(feature.id)!;
+        feature.properties = {
+          ...feature.properties,
+          labelOffset: label.offset,
+        };
+      }
       source.setData({ type: "FeatureCollection", features });
     };
 
-    if (!hasMovement) {
-      updateSource(1);
-      return;
-    }
-
+    const updateLabelLayout = () => updateSource(currentProgress);
+    map.on("move", updateLabelLayout);
+    map.on("resize", updateLabelLayout);
+    updateSource(currentProgress);
     const animationStartedAt = performance.now();
     let lastRenderedAt = 0;
-    let animationFrameId = requestAnimationFrame(function animate(frameTime) {
+    let animationFrameId = hasMovement ? requestAnimationFrame(function animate(frameTime) {
       const progress = Math.min(
         (frameTime - animationStartedAt) / TRAIN_MARKER_EASING_DURATION_MS,
         1,
@@ -364,9 +383,13 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
       if (progress < 1) {
         animationFrameId = requestAnimationFrame(animate);
       }
-    });
+    }) : undefined;
 
-    return () => cancelAnimationFrame(animationFrameId);
+    return () => {
+      if (animationFrameId !== undefined) cancelAnimationFrame(animationFrameId);
+      map.off("move", updateLabelLayout);
+      map.off("resize", updateLabelLayout);
+    };
   }, [
     styleVersion,
     map,
@@ -378,13 +401,12 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
 
   useEffect(() => {
     const handleClick = (event: MapLayerMouseEvent) => {
-      const properties = event.features?.[0]?.properties as
-        | TrainMarkerProperties
-        | undefined;
-      if (!properties) return;
-
-      if (properties.id === selectedTrainId) onTrainClear();
-      else onTrainToggle({ id: properties.id, type: properties.type });
+      const feature = event.features?.find((hit) => hit.layer.id === LABEL_LAYER_ID)
+        ?? event.features?.[0];
+      const train = trains.find((entry) => entry.id === feature?.properties?.id);
+      if (!train) return;
+      if (train.id === selectedTrainId) onTrainClear();
+      else onTrainToggle({ id: train.id, type: train.type });
     };
     const showPointer = () => {
       map.getCanvas().style.cursor = "pointer";
@@ -403,7 +425,7 @@ export const TrainMarkersLayer = memo(function TrainMarkersLayer(props: {
       map.off("mouseleave", INTERACTIVE_LAYER_IDS, hidePointer);
       hidePointer();
     };
-  }, [map, onTrainClear, onTrainToggle, selectedTrainId]);
+  }, [map, onTrainClear, onTrainToggle, selectedTrainId, trains]);
 
   return null;
 });
@@ -494,7 +516,7 @@ function createLabelImage(
   const labelWidth = measurementContext.measureText(label).width;
   const delayWidth = measurementContext.measureText(delay).width;
   const width = Math.ceil(20 + labelWidth + delayWidth + (delay ? 4 : 0));
-  const height = 22;
+  const height = TRAIN_LABEL_HEIGHT;
   const canvas = document.createElement("canvas");
   canvas.width = width * IMAGE_PIXEL_RATIO;
   canvas.height = height * IMAGE_PIXEL_RATIO;
@@ -504,8 +526,6 @@ function createLabelImage(
   context.roundRect(0.5, 0.5, width - 1, height - 1, height / 2);
   context.fillStyle = theme === "dark" ? "rgba(24, 24, 27, 0.95)" : "rgba(255, 255, 255, 0.95)";
   context.fill();
-  context.strokeStyle = theme === "dark" ? "rgba(63, 63, 70, 0.8)" : "rgba(226, 232, 240, 0.9)";
-  context.stroke();
   context.beginPath();
   context.arc(8, height / 2, 3, 0, Math.PI * 2);
   context.fillStyle = color;
