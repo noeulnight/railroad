@@ -1,4 +1,6 @@
-FROM nginx:1.27-alpine AS nginx-base
+FROM nginx:1.30.8-alpine AS nginx-base
+
+RUN apk upgrade --no-cache
 
 FROM nginx-base AS brotli-module
 
