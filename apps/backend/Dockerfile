@@ -19,8 +19,6 @@ RUN pnpm --filter @railroad/backend build
 
 FROM node:22-bookworm-slim AS runtime
 
-RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
-
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 ENV NODE_ENV=production
