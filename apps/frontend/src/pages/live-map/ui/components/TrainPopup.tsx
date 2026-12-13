@@ -232,17 +232,29 @@ const ScheduleTab = memo(function ScheduleTab(props: {
   };
 
   useEffect(() => {
+    const currentStation = currentStationRef.current;
     if (
       didAutoScrollRef.current ||
       props.currentStationIndex <= 0 ||
-      !currentStationRef.current
+      !currentStation
     ) {
       return;
     }
 
+    const viewport = currentStation.closest<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    );
+    if (!viewport?.clientHeight) return;
+
     didAutoScrollRef.current = true;
-    currentStationRef.current.scrollIntoView({
-      block: "center",
+    const stationBounds = currentStation.getBoundingClientRect();
+    const viewportBounds = viewport.getBoundingClientRect();
+    viewport.scrollTo({
+      top:
+        viewport.scrollTop +
+        stationBounds.top -
+        viewportBounds.top -
+        (viewport.clientHeight - stationBounds.height) / 2,
       behavior: "smooth",
     });
   }, [props.currentStationIndex, props.items.length]);
@@ -280,7 +292,7 @@ const ScheduleTab = memo(function ScheduleTab(props: {
   }
 
   return (
-    <ScrollArea className="h-full w-full">
+    <ScrollArea className="h-full w-full [&_[data-slot=scroll-area-viewport]]:overscroll-y-contain">
       <div className="w-full">
         {props.items.map((item, index) => {
           const effectiveDelay = getEffectiveScheduleDelay(

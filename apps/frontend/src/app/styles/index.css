@@ -122,6 +122,19 @@ body {
   min-height: 100vh;
 }
 
+@media (width < 48rem) {
+  html,
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body,
+  #root {
+    min-height: 100dvh;
+  }
+}
+
 @layer utilities {
   .scrollbar-hide {
     &::-webkit-scrollbar {
